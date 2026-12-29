@@ -1,0 +1,57 @@
+{
+  "manifestVersion": 2,
+  "id": "unified-usage",
+  "name": "Unified Usage",
+  "version": "0.4.3",
+  "description": "Local quota, token and Cursor activity dashboard",
+  "license": "MIT",
+  "repository": "https://github.com/SuperEgoKoishi/orca-unified-usage",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "unified-usage",
+        "title": "Unified Usage",
+        "icon": "gauge",
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "unified-usage.refresh",
+        "title": "Refresh Unified Usage"
+      }
+    ],
+    "settings": [
+      {
+        "key": "pollIntervalSeconds",
+        "title": "刷新间隔（秒，最少 15）",
+        "type": "number",
+        "default": 60
+      },
+      {
+        "key": "orcaRoot",
+        "title": "Orca 数据目录（留空自动检测）",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "cursorRoot",
+        "title": "Cursor 数据目录（留空自动检测）",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

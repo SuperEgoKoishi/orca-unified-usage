@@ -1,0 +1,244 @@
+import { test, assert } from 'orca/testing'
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Scanner, native } from './data'
+import { readings } from './quota'
+test('metadata, truncated records, cache hits and invalidation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'usage-'))
+  try {
+    const dir = join(root, 'a/brain/b/.system_generated/logs')
+    await mkdir(dir, { recursive: true })
+    const file = join(dir, 'transcript.jsonl')
+    const line = JSON.stringify({
+      source: 'MODEL',
+      error: 'skipped',
+      error_code: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-01-01T12:00:00Z',
+      model: 'unknown',
+      input_tokens: 2,
+      cache_read_tokens: 10,
+      output_tokens: 3,
+    })
+    await writeFile(file, line + '\nbad\n' + line.slice(0, -1))
+    const scanner = new Scanner()
+    const a = await scanner.agy(root)
+    assert.equal(a.rows[0].totalTokens, 15)
+    assert.equal(a.rows[0].cost, null)
+    await scanner.agy(root)
+    assert.equal(scanner.scans, 1)
+    await writeFile(file, line + '\n' + line)
+    assert.equal((await scanner.agy(root)).rows[0].turns, 2)
+    assert.equal(scanner.scans, 2)
+    await writeFile(file, line)
+    assert.equal((await scanner.agy(root)).rows[0].turns, 1)
+    assert.equal(scanner.scans, 3)
+    await writeFile(
+      file,
+      JSON.stringify({
+        source: 'SYSTEM',
+        type: 'CHECKPOINT',
+        created_at: '2026-01-01T00:00:00Z',
+        input_tokens: 10,
+      }),
+    )
+    assert.equal((await scanner.agy(root)).rows[0].model, 'checkpoint')
+  } finally {
+    await rm(root, { recursive: true })
+  }
+})
+test('Cursor session and DB fallback isolated from corrupt quota', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'usage-'))
+  try {
+    await mkdir(join(root, 'acp-sessions/a'), { recursive: true })
+    await writeFile(join(root, 'acp-sessions/a/meta.json'), '{}')
+    await writeFile(join(root, 'orca-usage-readings.json'), '{')
+    await mkdir(join(root, 'ai-tracking'))
+    await writeFile(
+      join(root, 'ai-tracking/ai-code-tracking.db'),
+      'invalid database',
+    )
+    const a = await new Scanner(async () => ({ pools: [] })).snapshot(
+      root,
+      root,
+    )
+    assert.equal(a.sessions.length, 1)
+    assert.equal(a.tracking.length, 0)
+    assert.ok(a.health['Cursor DB'].includes('降级'))
+    assert.equal(a.pools.length, 0)
+  } finally {
+    await rm(root, { recursive: true })
+  }
+})
+test('native Codex cache is included once', () => {
+  const a = native('Codex', {
+    dailyAggregates: [
+      {
+        day: '2026-01-02',
+        model: 'gpt-6.3-astra',
+        inputTokens: 20,
+        cachedInputTokens: 12,
+        outputTokens: 5,
+      },
+    ],
+  })[0]
+  assert.equal(a.inputTokens, 8)
+  assert.equal(a.totalTokens, 25)
+  assert.ok(a.cost)
+})
+test('latest account and remaining quota', () => {
+  const pools = readings(
+    {
+      series: {
+        'local|antigravity|old|gemini-weekly': { points: [[1, 99, null]] },
+        'local|antigravity|new|gemini-5h': {
+          points: [
+            [4, 70, 100],
+            [2, 0, null],
+          ],
+        },
+      },
+    },
+    0,
+  )
+  assert.equal(pools.length, 1)
+  assert.equal(pools[0].label, 'Gemini 5h')
+  assert.equal(pools[0].remaining, 30)
+})
+
+import { mockHost, mountWorker } from 'orca/testing'
+import * as main from './worker'
+test('worker handles missing roots and manual refresh', async () => {
+  const host = mockHost({
+    settings: {
+      orcaRoot: './missing',
+      cursorRoot: './missing',
+    },
+  })
+  const worker = await mountWorker(main, { host })
+  try {
+    const first = await worker.request('usage.get')
+    assert.equal(first.rows.length, 0)
+    const s = await worker.request('usage.refresh')
+    assert.deepEqual(worker.posts.map((p) => p.event), ['usage.updated', 'usage.updated'])
+    assert.deepEqual(worker.posts[1].payload, s)
+    assert.deepEqual(await worker.request('usage.get'), s)
+    assert.equal(s.rows.length, 0)
+    assert.deepEqual(worker.refusals, [])
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+import { localDay } from './data'
+test('expired windows are marked stale', () => {
+  const p = readings(
+    { series: { 'local|codex|a|session': { points: [[1, 99, 2]] } } },
+    3000,
+  )
+  assert.ok(p[0].stale)
+})
+test('local calendar across UTC midnight', () => {
+  const old = process.env.TZ
+  try {
+    process.env.TZ = 'Asia/Shanghai'
+    for (const t of ['2026-01-01T23:59Z', '2026-01-02T00:01Z'])
+      assert.equal(localDay(new Date(t)), '2026-01-02')
+  } finally {
+    if (old === undefined) delete process.env.TZ
+    else process.env.TZ = old
+  }
+})
+test('model suffix preserves display and pricing', () => {
+  const model = 'gpt-6.3-astra (fast)'
+  const a = native('Codex', {
+    dailyAggregates: [{ day: '2026-01-01', model, inputTokens: 100 }],
+  })[0]
+  assert.equal(a.model, model)
+  assert.equal(a.cost, 0.0005)
+})
+test('live WAL and exclusive lock fallback', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const root = await mkdtemp(join(tmpdir(), 'wal-'))
+  await mkdir(join(root, 'ai-tracking'))
+  const db = new DatabaseSync(join(root, 'ai-tracking/ai-code-tracking.db'))
+  try {
+    db.exec(
+      "CREATE TABLE ai_code_hashes(timestamp,model); PRAGMA journal_mode=WAL; INSERT INTO ai_code_hashes VALUES(1700000000000,'test')",
+    )
+    const scanner = new Scanner()
+    assert.equal((await scanner.snapshot(root, root)).tracking[0].count, 1)
+    db.exec('PRAGMA journal_mode=DELETE;BEGIN EXCLUSIVE')
+    const s = await scanner.snapshot(root, root)
+    assert.equal(s.health['Cursor DB'], '只读快照 · 未含 WAL')
+    assert.equal(s.tracking[0].count, 1)
+  } finally {
+    db.close()
+    await rm(root, { recursive: true })
+  }
+})
+
+import { bucket } from './data'
+test('aligned daily providers and positive Cursor deltas through reset', () => {
+  const t = new Date(2026, 1, 2, 12).getTime() / 1000
+  const day = '2026-02-02'
+  const rows = ['Claude', 'Codex'].flatMap((p) =>
+    native(p, { dailyAggregates: [{ day, inputTokens: 50, model: 'x' }] }),
+  )
+  const a = bucket(
+    rows,
+    [
+      [t - 86400, 75, null],
+      [t, 90, null],
+      [t + 1, 2, null],
+      [t + 2, 8, null],
+    ],
+    [{ day, model: 'ACP', count: 1 }],
+    [],
+  )[day]
+  assert.deepEqual(a.tokens, { Claude: 50, Codex: 50 })
+  assert.equal(a.delta, 21)
+  assert.equal(a.sessions, 1)
+})
+
+test('Cursor byte estimates, weighted dates and cache invalidation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cursor-'))
+  const dir = join(root, 'chats', 'workspace', 'thread')
+  await mkdir(dir, { recursive: true })
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(join(dir, 'store.db'))
+  try {
+    db.exec(
+      'CREATE TABLE blobs(data); INSERT INTO blobs VALUES(\'{"role":"user","content":"1234567"}\'),(\'{"role":"assistant","content":"1234567"}\')',
+    )
+    const scanner = new Scanner()
+    const run = () =>
+      scanner.cursorUsage(
+        root,
+        new Map([
+          [
+            'thread',
+            new Map([
+              ['2026-01-01', 1],
+              ['2026-01-02', 3],
+            ]),
+          ],
+        ]),
+      )
+    const a = await run()
+    assert.deepEqual(
+      a.rows.map((x) => x.totalTokens),
+      [2, 2],
+    )
+    assert.equal(a.rows[0].cost, null)
+    await run()
+    assert.equal(scanner.storeReads, 1)
+    db.exec('insert into blobs select data from blobs')
+    await run()
+    assert.equal(scanner.storeReads, 2)
+  } finally {
+    db.close()
+    await rm(root, { recursive: true })
+  }
+})

@@ -1,0 +1,466 @@
+<!doctype html><meta charset="utf-8" />
+<style>
+  :root {
+    --fg: #19283d;
+    --sub: #54677d;
+    --card: #fff;
+    --bg: #f2f5fa;
+    --line: #e2e8f0;
+    color-scheme: light;
+  }
+  .dark {
+    --fg: #edf2ff;
+    --sub: #afbed4;
+    --card: #1d2431;
+    --bg: #131923;
+    --line: #343f51;
+    color-scheme: dark;
+  }
+  body {
+    margin: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 12px/1.36 system-ui;
+    font-variant-numeric: tabular-nums;
+  }
+  header,
+  .flex {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  section,
+  button,
+  select {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 8px 10px;
+    margin-top: 6px;
+  }
+  button,
+  select {
+    margin: 0;
+    padding: 5px 10px;
+    border-radius: 7px;
+    color: inherit;
+    cursor: pointer;
+  }
+  h3 {
+    margin: 0 0 5px;
+    font-size: 13px;
+  }
+  small,
+  #time,
+  p {
+    font-size: 11px;
+    color: var(--sub);
+  }
+  p {
+    margin: 3px 0;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(175px, 45%)), 1fr));
+    gap: 6px 14px;
+  }
+  .track {
+    background: var(--line);
+    height: 6px;
+    border-radius: 6px;
+    overflow: hidden;
+    margin: 3px 0 1px;
+  }
+  i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+  }
+  .scroll {
+    overflow: auto;
+  }
+  .days {
+    display: flex;
+    min-width: 100%;
+    width: max-content;
+  }
+  .day {
+    flex: 1;
+    min-width: 49px;
+    text-align: center;
+    font-size: 11px;
+  }
+  .bar {
+    display: flex;
+    flex-direction: column-reverse;
+    height: clamp(72px, 12vh, 125px);
+    margin: auto;
+    width: 45%;
+    border-radius: 5px 5px 0 0;
+    overflow: hidden;
+  }
+  .day:hover {
+    background: var(--line);
+  }
+  .axis {
+    border-top: 1px solid var(--line);
+    margin: 0 0 3px;
+    color: var(--sub);
+    padding-top: 3px;
+  }
+  .legend {
+    display: flex;
+    gap: 4px 9px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+    font-size: 11px;
+  }
+  em {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    margin-right: 4px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    white-space: nowrap;
+    text-align: right;
+  }
+  td,
+  th {
+    padding: 3px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  td:first-child,
+  th:first-child {
+    text-align: left;
+  }
+  svg {
+    width: 15px;
+    height: 15px;
+    vertical-align: -3px;
+    margin-right: 3px;
+  }
+  table {
+    font-size: 11px;
+  }
+  .short {
+    display: none;
+  }
+  @media (max-width: 560px) {
+    .full {
+      display: none;
+    }
+    .short {
+      display: inline;
+    }
+    td {
+      padding: 3px 1px;
+    }
+  }
+</style>
+<header>
+  <select id="range">
+    <option value="1">今日</option>
+    <option value="7" selected>近7天</option>
+    <option value="30">近30天</option>
+    <option value="0">全部</option></select
+  ><span id="time">读取中…</span><button id="refresh">刷新</button>
+</header>
+<main></main>
+<script>
+  const $ = (q) => document.querySelector(q),
+    bridge = window.orca.plugin
+  window.orca.on('theme', (t) =>
+    document.documentElement.classList.toggle('dark', t.colorScheme === 'dark'),
+  )
+  const colors = {
+    Antigravity: '#14b89b',
+    Codex: '#5576ee',
+    Claude: '#f18a43',
+    OpenCode: '#d64e87',
+    Muse: '#89ad31',
+    Cursor: '#9963ed',
+  }
+  const esc = (x) =>
+    String(x)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+  const fmt = (x) => x.toLocaleString(),
+    pct = (x) => +x.toFixed(2) + '%',
+    compact = (x) =>
+      x > 0 && x < 10000 ? '<0.01M' : (x / 1e6).toFixed(x >= 1e7 ? 1 : 2) + 'M'
+  const brands = {
+    Antigravity:
+      '<path fill="#4285f4" d="M1 21 9 4Q12 -1 15 4L23 21H19L12 8 5 21Z"/><path fill="#34a853" d="M1 21 5 12 8 15 5 21Z"/><path fill="#ea4335" d="M16 15 19 12 23 21H19Z"/><path fill="#fbbc04" d="M18 18H22L23 21H19Z"/>',
+    Cursor:
+      '<path fill="currentColor" fill-rule="evenodd" d="M12 1 22 6.5V17.5L12 23 2 17.5V6.5Z M4 7 12 12V21L20 7Z"/>',
+    Codex: Array.from(
+      { length: 6 },
+      (_, i) =>
+        '<path transform="rotate(' +
+        60 * i +
+        ' 12 12)" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M8.5 14V7A5.3 5.3 0 0 1 18.7 5"/>',
+    ).join(''),
+  }
+  const icon = (name) =>
+    Object.hasOwn(brands, name)
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + brands[name] + '</svg>'
+      : ''
+  const shortNumber = new Intl.NumberFormat('en-US', {
+    notation: 'compact',
+    maximumSignificantDigits: 3,
+  })
+  function cell(c) {
+    const full = typeof c === 'number' ? fmt(c) : c
+    const short =
+      typeof c === 'number'
+        ? shortNumber.format(c)
+        : c.replace(' + 未计价', '*').replace(' (估算)', '').replace('估算 USD', 'USD')
+    return full === short
+      ? esc(full)
+      : '<span class="full">' +
+          esc(full) +
+          '</span><span class="short" title="' +
+          esc(full) +
+          '">' +
+          esc(short) +
+          '</span>'
+  }
+  const table = (head, rows) =>
+    '<div class="scroll"><table>' +
+    [head, ...rows]
+      .map(
+        (r) =>
+          '<tr>' +
+          r
+            .map(
+              (c, i) =>
+                '<td>' +
+                (i === 0 ? icon(c.split(' ')[0]) : '') +
+                cell(c) +
+                '</td>',
+            )
+            .join('') +
+          '</tr>',
+      )
+      .join('') +
+    '</table></div>'
+  const card = (title, body) =>
+    '<section><h3>' + title + '</h3>' + body + '</section>'
+  function gauge(p, _, pools) {
+    const brand = /^(Gemini|3P)/.test(p.label)
+      ? 'Antigravity'
+      : p.label.startsWith('Codex')
+        ? 'Codex'
+        : 'Cursor'
+    const duplicate = pools.some(
+      (q) => q.label === p.label && q.account !== p.account,
+    )
+    const title =
+      '<span>' +
+      icon(brand) +
+      esc(p.label) +
+      (duplicate ? ' · 账号 ' + esc(p.account) : '') +
+      '</span>'
+    if (p.stale) {
+      const resetTxt = p.reset
+        ? new Date(p.reset * 1000).toLocaleString('zh-CN', {
+            month: 'numeric',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          })
+        : '--'
+      return (
+        '<div title="上次采样 ' +
+        new Date(p.sample * 1000).toLocaleString() +
+        '">' +
+        title +
+        ' · 窗口已到期 · 上次剩余 ' +
+        pct(p.remaining) +
+        ' · 曾计划重置 ' +
+        resetTxt +
+        ' · 待新采样</div>'
+      )
+    }
+    const n = p.remaining,
+      color = n <= 10 ? '#e14c57' : n <= 30 ? '#e7a317' : '#17b57c'
+    return (
+      '<div title="采样 ' +
+      new Date(p.sample * 1000).toLocaleString() +
+      '"><div class="flex">' +
+      title +
+      '<b>剩余 ' +
+      pct(n) +
+      '</b></div><div class="track"><i style="background:' +
+      color +
+      ';width:' +
+      n +
+      '%"></i></div><small>重置 ' +
+      (p.reset
+        ? new Date(p.reset * 1000).toLocaleString('zh-CN', {
+            month: 'numeric',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          }) +
+          ' · ' +
+          p.eta
+        : '--') +
+      '</small></div>'
+    )
+  }
+  function chart(days) {
+    const providers = Object.keys(colors),
+      max = Math.max(1, ...days.map((d) => d.total))
+    const legend = providers
+      .map(
+        (k) =>
+          '<span><em style="background:' +
+          colors[k] +
+          '"></em>' +
+          icon(k) +
+          k +
+          (k === 'Cursor' ? ' (估)' : '') +
+          '</span>',
+      )
+      .join('')
+    return (
+      '<div class="legend">' +
+      legend +
+      '</div><div class="scroll" id="plot"><div class="days">' +
+      days
+        .map((d) => {
+          const active = providers.filter((k) => d.tokens[k] > 0)
+          const label = (k) => k + ' ' + esc(compact(d.tokens[k]))
+          const bars = active
+            .map(
+              (k, i) =>
+                '<i title="' +
+                label(k) +
+                '" style="border-radius:' +
+                (i === active.length - 1 ? '5px 5px 0 0' : '0') +
+                ';background:' +
+                colors[k] +
+                ';height:' +
+                (100 * d.tokens[k]) / d.total +
+                '%"></i>',
+            )
+            .join('')
+          return (
+            '<div class="day"><b title="' +
+            active.map(label).join(' / ') +
+            '">' +
+            esc(compact(d.total)) +
+            '</b><div class="bar">' +
+            '<div style="display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:5px 5px 0 0;height:' +
+            (100 * d.total) / max +
+            '%;min-height:' + (active.length ? 2 : 0) + 'px">' +
+            bars + '</div>' +
+            '</div><div class="axis">' +
+            d.day.slice(5) +
+            '</div></div>'
+          )
+        })
+        .join('') +
+      '</div></div><small>Cursor 依据本地上下文估算，按请求数分摊，缺失时按文件修改日计。</small>'
+    )
+  }
+  let data
+  function render(s) {
+    data = s
+    const key = (d) =>
+      [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, '0'),
+        String(d.getDate()).padStart(2, '0'),
+      ].join('-')
+    const end = new Date(s.at),
+      start = new Date(s.at),
+      n = +$('#range').value
+    start.setHours(12, 0, 0, 0)
+    if (n) start.setDate(start.getDate() - n + 1)
+    else
+      start.setTime(
+        Date.parse((Object.keys(s.daily).sort()[0] || key(end)) + 'T12:00:00'),
+      )
+    const days = []
+    for (
+      const d = new Date(start);
+      key(d) <= key(end);
+      d.setDate(d.getDate() + 1)
+    ) {
+      const day = key(d),
+        v = s.daily[day] || { tokens: {}, sessions: 0, generated: 0 }
+      days.push({
+        ...v,
+        day,
+        total: Object.values(v.tokens).reduce((a, b) => a + b, 0),
+      })
+    }
+    const rows = s.rows.filter((x) => x.day >= key(start) && x.day <= key(end))
+    const sum = (a, k) => a.reduce((v, r) => v + (r[k] || 0), 0)
+    const cost = (a) =>
+      '$' +
+      sum(a, 'cost').toFixed(3) +
+      (a.some((r) => r.cost == null) ? ' + 未计价' : '')
+    function breakdown() {
+      const groups = Object.groupBy(rows, (r) => r.provider)
+      return table(
+        ['来源', '次数', '输入', '缓存', '输出', 'Token', '估算 USD'],
+        Object.entries(groups).map(([k, a]) => [
+          k.replace(/^Cursor/, 'Cursor (估算)'),
+          ...[
+            'turns',
+            'inputTokens',
+            'cacheReadTokens',
+            'outputTokens',
+            'totalTokens',
+          ].map((j) => sum(a, j)),
+          k.startsWith('Cursor') ? '未计价' : cost(a),
+        ]),
+      )
+    }
+    $('#time').textContent = '更新于 ' + end.toLocaleTimeString()
+    $('main').innerHTML =
+      card(
+        '实时额度池 · 剩余',
+        '<div class="grid">' +
+          (s.pools.map(gauge).join('') || '暂无采样') +
+          '</div>',
+      ) +
+      card('每日消耗趋势', chart(days)) +
+      card(
+        '全模型（含估算） · ' +
+          fmt(sum(rows, 'totalTokens')) +
+          ' Tokens · ' +
+          cost(rows),
+        '<p>输入不含缓存 · checkpoint 单列 · * 含未计价项目</p>' +
+          breakdown(),
+      )
+    $('#plot').scrollLeft = $('#plot').scrollWidth
+  }
+  async function load(name) {
+    $('#refresh').disabled = true
+    try {
+      render(await bridge.request(name))
+    } catch (e) {
+      $('#time').textContent = '读取失败，请刷新'
+    } finally {
+      $('#refresh').disabled = false
+    }
+  }
+  bridge.on('usage.updated', render)
+  $('#refresh').onclick = () => load('usage.refresh')
+  $('#range').onchange = () => data && render(data)
+  load('usage.get')
+</script>
