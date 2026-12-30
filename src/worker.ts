@@ -104,7 +104,7 @@ export function start(
         publish({
           ...base,
           refreshingLive: false,
-          liveError: error,
+          ...(error ? { liveError: error } : {}),
           health: { ...base.health, Quota: error || '正常 · agy 实时' },
           pools: mergeQuotaPools(base.pools, cached),
         })

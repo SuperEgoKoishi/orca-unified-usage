@@ -106,7 +106,7 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
 
 test('panel timeout unlocks refresh and titles show source and sample', async () => {
   const nodes: any = { '#range': { value: '7', options: [{}, {}, {}, {}] } }
-  let timeout: any
+  let timeout: any, requests = 0
   const context: any = {
     navigator: { language: 'zh-CN' },
     document: {
@@ -121,7 +121,7 @@ test('panel timeout unlocks refresh and titles show source and sample', async ()
         plugin: {
           on() {},
           request: (name: string) =>
-            name === 'usage.get'
+            (++requests, name) === 'usage.get'
               ? Promise.resolve({
                   at: 1,
                   pools: [],
@@ -142,6 +142,8 @@ test('panel timeout unlocks refresh and titles show source and sample', async ()
   )
   const button = nodes['#refresh']
   void button.onclick()
+  void button.onclick()
+  assert.equal(requests, 2)
   assert.equal(button.textContent, '刷新中…')
   assert.equal(button.disabled, true)
   timeout()
@@ -255,7 +257,7 @@ for (const language of ['zh', 'en']) {
               on() {},
               request() {
                 if (succeed) return Promise.resolve(sample)
-                if (mode === 'reject') throw Error('offline')
+                if (mode === 'reject') throw Object.assign(Error('non-JSON value'), { code: 'action_failed' })
                 return new Promise(() => {})
               },
             },
@@ -288,7 +290,7 @@ for (const language of ['zh', 'en']) {
       assert.equal(nodes.main.innerHTML, output)
       assert.equal(nodes['#refresh'].disabled, false)
       assert.equal(nodes['#time'].textContent,
-        reason + (zh ? '，已保留上次数据' : ' · showing last data'))
+        reason + (mode === 'reject' ? ' \u00b7 action_failed' : '') + (zh ? '，已保留上次数据' : ' · showing last data'))
       nodes.main.innerHTML = ''
       runInNewContext(script, { ...context, window: {} })
       assert.equal(nodes.main.innerHTML, output)

@@ -438,7 +438,8 @@ export class Scanner {
     const timed: Usage[] = []
     function add(x: Usage) {
       timed.push(x)
-      combine(rows, { ...x, hour: undefined })
+      const { hour: _hour, ...dailyRow } = x
+      combine(rows, dailyRow)
     }
     for (const provider of ['Codex', 'Claude', 'OpenCode', 'Muse']) {
       let records = await source(provider, async () => {

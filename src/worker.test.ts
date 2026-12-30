@@ -75,10 +75,15 @@ test('Cursor session and DB fallback isolated from corrupt quota', async () => {
       join(root, 'ai-tracking/ai-code-tracking.db'),
       'invalid database',
     )
+    await writeFile(join(root, 'orca-claude-usage.json'), JSON.stringify({
+      dailyAggregates: [{ day: localDay(new Date()), hour: 0, inputTokens: 12 }],
+    }))
     const a = await new Scanner(() => { throw Error('agy unavailable') }).snapshot(
       root,
       root,
     )
+    assert.ok(a.rows.length > 0)
+    assert.deepEqual(a.rows, JSON.parse(JSON.stringify(a.rows)))
     assert.equal(a.sessions.length, 1)
     assert.equal(a.tracking.length, 0)
     assert.ok(a.health['Cursor DB'].includes('降级'))
@@ -266,6 +271,7 @@ import { start } from './worker'
 test('manual scans during polling queue one live retry and recover from failed scans', async () => {
   const calls: any = {},
     events: any[] = []
+  const today = Date.now()
   let scans = 0,
     runs = 0,
     release: any,
@@ -294,12 +300,15 @@ test('manual scans during polling queue one live retry and recover from failed s
     {
       async snapshot() {
         if (fail) throw Error()
-        return { at: ++scans, pools: [], health: {} }
+        return { at: today + ++scans, pools: [], health: {} }
       },
     } as any,
     async () => {
       runs++
       if (runs === 1) await new Promise((r) => (release = r))
+      if (runs > 2) return { pools: readings({
+        series: { 'local|antigravity|a|gemini-weekly': { points: [[1, 50, null]] } },
+      }) }
       return { pools: [], error: 'timeout' }
     },
     ((fn: any) => {
@@ -313,7 +322,7 @@ test('manual scans during polling queue one live retry and recover from failed s
     assert.equal(events[0].refreshingLive, true)
     await calls['usage.refresh']()
     const fast = await calls['usage.refresh']()
-    assert.equal(fast.at, 3)
+    assert.equal(fast.at, today + 3)
     assert.equal(runs, 1)
     release()
     await tick()
@@ -326,7 +335,7 @@ test('manual scans during polling queue one live retry and recover from failed s
     run()
     await tick()
     assert.equal(events.at(-1).scanFailed, true)
-    assert.equal(events.at(-1).at, 3)
+    assert.equal(events.at(-1).at, today + 3)
     fail = false
     poll()
     await tick()
@@ -337,6 +346,11 @@ test('manual scans during polling queue one live retry and recover from failed s
     await tick()
     assert.equal(events.at(-2).language, 'en')
     assert.equal(events.at(-1).language, 'en')
+    const final = await calls['usage.get']()
+    assert.ok(final.pools.length)
+    // Orca rejects undefined properties even though stringify silently drops them.
+    for (const value of [fast, final, ...events])
+      assert.deepEqual(value, JSON.parse(JSON.stringify(value)))
   } finally {
     stop()
   }

@@ -703,12 +703,18 @@
     if (message) $('#time').textContent = message
   }
   const cacheKey = 'local.unified-usage.snapshot.v2'
-  let failure
-  function fail(reason) {
+  let failure, detail
+  function report(err) {
+    console.error('[unified-usage] refresh failed:', err)
+    fail(t.failed, String(err?.code || err?.message || err).slice(0, 80))
+  }
+  function fail(reason, cause = '') {
+    detail = cause
     failure = reason === t.timeout ? 'timeout' : 'failed'
+    if (cause) reason += ' \u00b7 ' + cause
     finish(reason + (lastSnapshot ? t.kept : ''))
     if (lastSnapshot) return
-    $('main').innerHTML = card(reason,
+    $('main').innerHTML = card(esc(reason),
       '<p>' + t.hint + '</p><button id="retry">' + t.retry + '</button>')
     $('#retry').onclick = () => load('usage.refresh')
   }
@@ -716,17 +722,17 @@
     try {
       if (lastSnapshot && (s.at < lastSnapshot.at ||
           (s.at === lastSnapshot.at && !lastSnapshot.refreshingLive && s.refreshingLive))) return
-      if (s.scanFailed && lastSnapshot) return fail(t.failed)
+      if (s.scanFailed && lastSnapshot) return fail(t.failed, 'local_scan')
       failure = undefined
       render(s)
       if (s.refreshingLive || cached) return
-      if (s.scanFailed) return fail(t.failed)
+      if (s.scanFailed) return fail(t.failed, 'local_scan')
       finish()
       try { localStorage.setItem(cacheKey, JSON.stringify(s)) } catch {}
-    } catch {
+    } catch (err) {
       if (!cached) {
         setLanguage(lastSnapshot?.language)
-        fail(t.failed)
+        report(err)
       }
     }
   }
@@ -746,7 +752,7 @@
       preference = mode
       if (lastSnapshot) render(lastSnapshot)
       else setLanguage(mode)
-      if (failure) fail(t[failure])
+      if (failure) fail(t[failure], detail)
       else if (waiting) showLoading()
     } catch { /* Older bridges use the worker's snapshot setting. */ }
   }
@@ -772,13 +778,13 @@
       }
       const s = await bridge.request(name)
       if (id === requestId && waiting) update(s)
-    } catch {
-      if (id === requestId && waiting) fail(t.failed)
+    } catch (err) {
+      if (id === requestId && waiting) report(err)
     }
   }
   $('#refresh').onclick = () => load('usage.refresh')
   $('#range').onchange = () => {
-    try { if (lastSnapshot) render(lastSnapshot) } catch { fail(t.failed) }
+    try { if (lastSnapshot) render(lastSnapshot) } catch (err) { report(err) }
   }
   try {
     window.orca.on('theme', (theme) =>
