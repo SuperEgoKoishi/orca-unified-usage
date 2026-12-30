@@ -59,7 +59,7 @@ test('Cursor session and DB fallback isolated from corrupt quota', async () => {
       join(root, 'ai-tracking/ai-code-tracking.db'),
       'invalid database',
     )
-    const a = await new Scanner(async () => ({ pools: [] })).snapshot(
+    const a = await new Scanner(() => { throw Error('agy unavailable') }).snapshot(
       root,
       root,
     )
@@ -309,6 +309,8 @@ test('manual scans during polling queue one live retry and recover from failed s
     poll = null
     run()
     await tick()
+    assert.equal(events.at(-1).scanFailed, true)
+    assert.equal(events.at(-1).at, 3)
     fail = false
     poll()
     await tick()

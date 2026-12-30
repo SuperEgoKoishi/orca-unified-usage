@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "unified-usage",
   "name": "Unified Usage",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Local quota, token and Cursor activity dashboard",
   "license": "MIT",
   "repository": "https://github.com/SuperEgoKoishi/orca-unified-usage",

@@ -370,11 +370,13 @@ export class Scanner {
     ): Promise<T[]> {
       try {
         const result = await get()
+        if (health[name]?.startsWith('降级')) console.warn('source=' + name, health[name])
         health[name] ??= result.length ? '正常' : '无数据'
         return result
       } catch (e: any) {
+        if (e?.code !== 'ENOENT') console.warn('source=' + name, e?.code ?? e?.name ?? 'failed')
         health[name] =
-          e.code === 'ENOENT'
+          e?.code === 'ENOENT'
             ? '无数据 · 文件缺失'
             : name === 'Cursor DB'
               ? '降级 · SQLite 不支持、锁定或无法读取'
@@ -387,7 +389,10 @@ export class Scanner {
     const now = Date.now()
     const liveTask: ReturnType<LiveQuotaFetch> = localOnly
       ? Promise.resolve({ pools: [] })
-      : this.liveQuota(now)
+      : Promise.resolve().then(() => this.liveQuota(now)).catch((error) => {
+          console.warn('source=agy', error)
+          return { pools: [], error: '降级 · agy usage 失败' }
+        })
     const filePools = await source('Quota', async () =>
       readings(await json('orca-usage-readings.json'), now),
     )

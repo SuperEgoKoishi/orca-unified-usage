@@ -29,7 +29,11 @@ export function start(
   function publish(s: Snapshot) {
     if (closed) return
     current = s
-    orca.panels.post('usage.updated', s)
+    try {
+      orca.panels.post('usage.updated', s)
+    } catch (error) {
+      console.error('phase=publish failed', error)
+    }
   }
   function schedule(id: number) {
     if (closed || id !== generation) return
@@ -81,7 +85,7 @@ export function start(
     async function sync() {
       const t = Date.now()
       try {
-        const result = await fetchLive().catch(() => ({
+        const result = await Promise.resolve().then(() => fetchLive()).catch(() => ({
           pools: [],
           error: 'agy usage 失败',
         }))
@@ -96,7 +100,7 @@ export function start(
         if (error) console.warn(log + error)
         else console.info(log + 'ok')
         if (closed || id !== generation) return
-        cached = result.pools.map((p) => ({ ...p, live: true }))
+        cached = error ? fresh : result.pools.map((p) => ({ ...p, live: true }))
         publish({
           ...base,
           refreshingLive: false,
@@ -110,7 +114,10 @@ export function start(
     }
     const run = () => {
       active = sync()
-        .catch(() => console.error('phase=agy failed'))
+        .catch((error) => {
+          console.error('phase=agy failed', error)
+          if (id === generation) publish({ ...fast, refreshingLive: false, liveError: 'agy usage 失败' })
+        })
         .finally(() => {
           active = undefined
           const next = queued
@@ -126,15 +133,19 @@ export function start(
     const id = ++generation
     clearTimeout(timer)
     queued = undefined
-    const task = local.then(() => scan(trigger, id))
+    const task = local.then(() => scan(trigger, id)).catch((error) => {
+      console.error('trigger=' + trigger + ' phase=local failed', error)
+      schedule(id)
+      if (!current) throw error
+      const fallback = { ...current, refreshingLive: false, scanFailed: true }
+      if (id === generation) publish(fallback)
+      return fallback
+    })
     pending = task
     local = task
       .then(
         () => {},
-        () => {
-          console.error('trigger=' + trigger + ' phase=local failed')
-          schedule(id)
-        },
+        () => {},
       )
       .finally(() => {
         if (pending === task) pending = undefined

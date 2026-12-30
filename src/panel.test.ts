@@ -127,7 +127,7 @@ test('panel timeout unlocks refresh and titles show source and sample', async ()
   timeout()
   assert.equal(button.disabled, false)
   assert.equal(button.textContent, '刷新')
-  assert.equal(nodes['#time'].textContent, '刷新超时')
+  assert.equal(nodes['#time'].textContent, '刷新超时，已保留上次数据')
   const html = runInNewContext(
     "gauge({label:'Gemini 周',sample:1,live:true,remaining:50},0,[])",
     context,
@@ -209,3 +209,68 @@ test('auto follows locale and explicit changes translate the entire panel', () =
       assert.ok(nodes.main.innerHTML.includes(word))
   }
 })
+
+for (const language of ['zh', 'en']) {
+  for (const mode of ['reject', 'timeout']) {
+    test(language + ' cold start and refresh recovery: ' + mode, async () => {
+      const nodes: any = { '#range': { value: '7', options: [{}] } }
+      const sample = { at: Date.now(), pools: [], rows: [], daily: {} }
+      let timeout: any, succeed = false, saved = ''
+      const context: any = {
+        navigator: { language },
+        document: {
+          documentElement: {},
+          querySelector: (key: string) => (nodes[key] ??= {}),
+        },
+        setTimeout: (fn: any) => (timeout = fn),
+        clearTimeout() {},
+        localStorage: {
+          getItem: () => saved,
+          setItem: (_: string, value: string) => (saved = value),
+        },
+        window: {
+          orca: {
+            plugin: {
+              on() {},
+              request() {
+                if (succeed) return Promise.resolve(sample)
+                if (mode === 'reject') throw Error('offline')
+                return new Promise(() => {})
+              },
+            },
+          },
+        },
+      }
+      const script = readFileSync('src/panel.html', 'utf8')
+        .split('<script>')[1].split('</script>')[0]
+      const zh = language === 'zh'
+      const reason = mode === 'reject'
+        ? zh ? '刷新失败' : 'Refresh failed'
+        : zh ? '刷新超时' : 'Refresh timed out'
+      runInNewContext(script, context)
+      if (mode === 'timeout') {
+        assert.equal(nodes.main.innerHTML.split('<section>').length, 4)
+        timeout()
+      }
+      assert.ok(nodes.main.innerHTML.includes(reason))
+      assert.ok(nodes.main.innerHTML.includes(zh ? '重试' : 'Retry'))
+      assert.equal(nodes['#refresh'].disabled, false)
+      succeed = true
+      await nodes['#retry'].onclick()
+      const output = nodes.main.innerHTML
+      assert.equal(output.split('<section>').length, 4)
+      assert.equal(JSON.parse(saved).at, sample.at)
+      succeed = false
+      void nodes['#refresh'].onclick()
+      if (mode === 'timeout') timeout()
+      assert.equal(nodes.main.innerHTML, output)
+      assert.equal(nodes['#refresh'].disabled, false)
+      assert.equal(nodes['#time'].textContent,
+        reason + (zh ? '，已保留上次数据' : ' · showing last data'))
+      nodes.main.innerHTML = ''
+      runInNewContext(script, { ...context, window: {} })
+      assert.equal(nodes.main.innerHTML, output)
+      assert.equal(nodes['#refresh'].disabled, false)
+    })
+  }
+}

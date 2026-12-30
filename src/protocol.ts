@@ -35,6 +35,7 @@ export type Snapshot = {
       generated: number
     }
   >
+  scanFailed?: boolean
   refreshingLive?: boolean
   liveError?: string
   at: number

@@ -247,17 +247,16 @@
 </header>
 <main></main>
 <script>
-  const $ = (q) => document.querySelector(q),
-    bridge = window.orca.plugin
-  window.orca.on('theme', (t) =>
-    document.documentElement.classList.toggle('dark', t.colorScheme === 'dark'),
-  )
+  const $ = (q) => document.querySelector(q)
   const messages = {
     zh: {
       ranges: ['今日', '近7天', '近30天', '全部'],
       refresh: '刷新',
       busy: '刷新中…',
       failed: '刷新失败',
+      kept: '，已保留上次数据',
+      retry: '重试',
+      hint: '暂时无法读取用量，请稍后重试。',
       timeout: '刷新超时',
       updated: '更新于 ',
       sync: '额度同步中…',
@@ -293,6 +292,9 @@
       refresh: 'Refresh',
       busy: 'Refreshing…',
       failed: 'Refresh failed',
+      kept: ' · showing last data',
+      retry: 'Retry',
+      hint: 'Usage is unavailable. Please try again.',
       timeout: 'Refresh timed out',
       updated: 'Updated ',
       sync: 'Syncing quotas…',
@@ -436,7 +438,7 @@
     '</table></div>'
   const card = (title, body) =>
     '<section><h3>' + title + '</h3>' + body + '</section>'
-  function gauge(p, _, pools) {
+  function gauge(p, _, pools, data = lastSnapshot) {
     const brand = /^(Gemini|3P)/.test(p.label)
       ? 'Antigravity'
       : p.label.startsWith('Codex')
@@ -567,10 +569,13 @@
       '</small>'
     )
   }
-  let data
+  let lastSnapshot
   function render(s) {
+    if (!Number.isFinite(s?.at) || !Number.isFinite(new Date(s.at).getTime()) ||
+        !Array.isArray(s.rows) || !Array.isArray(s.pools) || !s.daily ||
+        typeof s.daily !== 'object') throw Error('Invalid snapshot')
     setLanguage(s.language)
-    data = s
+
     const key = (d) =>
       [
         d.getFullYear(),
@@ -635,7 +640,7 @@
       card(
         t.pools,
         '<div class="grid">' +
-          (s.pools.map(gauge).join('') || t.empty) +
+          (s.pools.map((p, i, all) => gauge(p, i, all, s)).join('') || t.empty) +
           '</div>',
       ) +
       card(t.trend, chart(days)) +
@@ -647,7 +652,9 @@
           cost(rows),
         '<p>' + t.detail + '</p>' + breakdown(),
       )
-    $('#plot').scrollLeft = $('#plot').scrollWidth
+    lastSnapshot = s
+    const plot = $('#plot')
+    if (plot) plot.scrollLeft = plot.scrollWidth
   }
   let timer,
     requestId = 0,
@@ -659,38 +666,70 @@
     $('#refresh').textContent = t.refresh
     if (message) $('#time').textContent = message
   }
-  function update(s) {
-    if (
-      data &&
-      (s.at < data.at ||
-        (s.at === data.at && !data.refreshingLive && s.refreshingLive))
-    )
-      return
+  const cacheKey = 'local.unified-usage.snapshot.v1'
+  function fail(reason) {
+    finish(reason + (lastSnapshot ? t.kept : ''))
+    if (lastSnapshot) return
+    $('main').innerHTML = card(reason,
+      '<p>' + t.hint + '</p><button id="retry">' + t.retry + '</button>')
+    $('#retry').onclick = () => load('usage.refresh')
+  }
+  function update(s, cached = false) {
     try {
+      if (lastSnapshot && (s.at < lastSnapshot.at ||
+          (s.at === lastSnapshot.at && !lastSnapshot.refreshingLive && s.refreshingLive))) return
+      if (s.scanFailed && lastSnapshot) return fail(t.failed)
       render(s)
-      if (!s.refreshingLive) finish()
+      if (s.refreshingLive || cached) return
+      if (s.scanFailed) return fail(t.failed)
+      finish()
+      try { localStorage.setItem(cacheKey, JSON.stringify(s)) } catch {}
     } catch {
-      finish(t.failed)
+      if (!cached) {
+        setLanguage(lastSnapshot?.language)
+        fail(t.failed)
+      }
     }
   }
+  let subscribed
   async function load(name) {
+    if (waiting) return
     const id = ++requestId
     waiting = true
     $('#refresh').disabled = true
     $('#refresh').textContent = t.busy
+    if (!lastSnapshot) {
+      $('main').innerHTML = [t.pools, t.trend, t.summary]
+        .map((title) => card(title, '<p>' + t.busy + '</p>')).join('')
+    }
     timer = setTimeout(() => {
-      ++requestId
-      finish(t.timeout)
+      if (id === requestId && waiting) fail(t.timeout)
     }, 20000)
     try {
+      const bridge = window.orca.plugin
+      if (bridge !== subscribed) {
+        try {
+          bridge.on('usage.updated', (s) => update(s))
+          subscribed = bridge
+        } catch {}
+      }
       const s = await bridge.request(name)
       if (id === requestId && waiting) update(s)
     } catch {
-      if (id === requestId && waiting) finish(t.failed)
+      if (id === requestId && waiting) fail(t.failed)
     }
   }
-  bridge.on('usage.updated', update)
   $('#refresh').onclick = () => load('usage.refresh')
-  $('#range').onchange = () => data && render(data)
+  $('#range').onchange = () => {
+    try { if (lastSnapshot) render(lastSnapshot) } catch { fail(t.failed) }
+  }
+  try {
+    window.orca.on('theme', (theme) =>
+      document.documentElement.classList.toggle('dark', theme?.colorScheme === 'dark'))
+  } catch {}
+  try {
+    const saved = localStorage.getItem(cacheKey)
+    if (saved) update(JSON.parse(saved), true)
+  } catch {}
   load('usage.get')
 </script>
