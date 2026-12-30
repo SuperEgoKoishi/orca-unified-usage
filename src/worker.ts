@@ -2,7 +2,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type { Snapshot } from './protocol'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { Scanner } from './data'
+import { Scanner, localDay } from './data'
 import { fetchAgyLivePools, mergeQuotaPools } from './agy-live'
 let stop: () => void
 export default function activate(orca: OrcaWorkerApi) {
@@ -154,7 +154,8 @@ export function start(
   }
   orca.panels.handle(
     'usage.get',
-    async () => pending ?? current ?? refresh('poll'),
+    async () => pending ?? (current && localDay(new Date(current.at)) === localDay(new Date())
+      ? current : refresh('poll')),
   )
   orca.panels.handle('usage.refresh', () => refresh('manual'))
   orca.commands.register('unified-usage.refresh', async () => {

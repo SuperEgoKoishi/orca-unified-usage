@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 
 type Aggregate = {
-  day: string, model: string, eventCount: number, inputTokens: number,
+  day: string, hour: number, model: string, eventCount: number, inputTokens: number,
   cachedInputTokens: number, outputTokens: number, totalTokens: number
 }
 
@@ -29,8 +29,9 @@ export function parseRollout(text: string, localDay: (d: Date) => string) {
     if (!total) continue
     previous = next
     const day = localDay(time)
-    const key = day + '|' + model
-    const row = rows.get(key) ?? { day, model, eventCount: 0, inputTokens: 0,
+    const hour = time.getHours()
+    const key = day + '|' + hour + '|' + model
+    const row = rows.get(key) ?? { day, hour, model, eventCount: 0, inputTokens: 0,
       cachedInputTokens: 0, outputTokens: 0, totalTokens: 0 }
     row.eventCount++
     row.inputTokens += input

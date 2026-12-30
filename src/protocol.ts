@@ -1,4 +1,5 @@
 export type Usage = {
+  hour?: number
   day: string
   provider: string
   model: string
@@ -25,6 +26,7 @@ export type Pool = {
 }
 export type Activity = { day: string; model: string; count: number }
 export type Snapshot = {
+  todayHourly: { hour: number; tokens: Record<string, number>; total: number }[]
   language?: 'auto' | 'zh' | 'en'
   daily: Record<
     string,

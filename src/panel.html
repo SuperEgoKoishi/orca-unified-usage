@@ -112,6 +112,25 @@
     border-radius: 5px 5px 0 0;
     overflow: hidden;
   }
+  .days.hourly {
+    width: 100%;
+  }
+  .hourly .day {
+    min-width: 0;
+    position: relative;
+  }
+  .hourly .bar {
+    width: 72%;
+    border-radius: 3px 3px 0 0;
+  }
+  .hourly b {
+    white-space: nowrap;
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .hourly .day:nth-child(-n+3) b { left: 0; transform: none }
+  .hourly .day:nth-last-child(-n+3) b { left: auto; right: 0; transform: none }
   .day:hover {
     background: var(--line);
   }
@@ -264,6 +283,7 @@
       pools: '实时额度池 · 剩余',
       empty: '暂无采样',
       trend: '每日消耗趋势',
+      hourly: '今日每小时消耗',
       summary: '全模型（含估算）',
       account: '账号 ',
       weekly: '周',
@@ -302,6 +322,7 @@
       pools: 'Live Quota Pools · Remaining',
       empty: 'No samples yet',
       trend: 'Daily Token Trend',
+      hourly: 'Hourly Token Trend',
       summary: 'All Providers (Est.)',
       account: 'Account ',
       weekly: 'Weekly',
@@ -508,9 +529,11 @@
       '</small></div>'
     )
   }
-  function chart(days) {
+  function chart(days, hourly = false) {
+    const radius = hourly ? '3px 3px 0 0' : '5px 5px 0 0'
     const providers = Object.keys(colors),
       max = Math.max(1, ...days.map((d) => d.total))
+    const peak = days.find((d) => d.total === max)
     const legend = providers
       .map(
         (k) =>
@@ -526,18 +549,20 @@
     return (
       '<div class="legend">' +
       legend +
-      '</div><div class="scroll" id="plot"><div class="days">' +
+      '</div><div class="scroll" id="plot"><div class="days' + (hourly ? ' hourly' : '') + '">' +
       days
         .map((d) => {
           const active = providers.filter((k) => d.tokens[k] > 0)
-          const label = (k) => k + ' ' + esc(compact(d.tokens[k]))
+          const hour = String(d.hour).padStart(2, '0')
+          const tip = (value) => hour + ':00–' + hour + ':59 ' + esc(compact(value))
+          const label = (k) => hourly ? tip(d.tokens[k]) : k + ' ' + esc(compact(d.tokens[k]))
           const bars = active
             .map(
               (k, i) =>
                 '<i title="' +
                 label(k) +
                 '" style="border-radius:' +
-                (i === active.length - 1 ? '5px 5px 0 0' : '0') +
+                (i === active.length - 1 ? radius : '0') +
                 ';background:' +
                 colors[k] +
                 ';height:' +
@@ -546,12 +571,13 @@
             )
             .join('')
           return (
-            '<div class="day"><b title="' +
-            active.map(label).join(' / ') +
-            '">' +
-            esc(compact(d.total)) +
-            '</b><div class="bar">' +
-            '<div style="display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:5px 5px 0 0;height:' +
+            (hourly
+              ? '<div class="day" title="' + tip(d.total) + '">' +
+                (d === peak ? '<b>' + esc(compact(d.total)) + '</b>' : '') + '&nbsp;'
+              : '<div class="day"><b title="' + active.map(label).join(' / ') +
+                '">' + esc(compact(d.total)) + '</b>') +
+            '<div class="bar">' +
+            '<div style="display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:' + radius + ';height:' +
             (100 * d.total) / max +
             '%;min-height:' +
             (active.length ? 2 : 0) +
@@ -559,7 +585,7 @@
             bars +
             '</div>' +
             '</div><div class="axis">' +
-            d.day.slice(5) +
+            (hourly ? (d.hour % 4 === 0 || d.hour === 23 ? hour : '&nbsp;') : d.day.slice(5)) +
             '</div></div>'
           )
         })
@@ -643,7 +669,10 @@
           (s.pools.map((p, i, all) => gauge(p, i, all, s)).join('') || t.empty) +
           '</div>',
       ) +
-      card(t.trend, chart(days)) +
+      card(n === 1 ? t.hourly : t.trend, n === 1
+        ? chart(s.todayHourly ?? Array.from({ length: 24 }, (_, hour) =>
+            ({ hour, tokens: {}, total: 0 })), true)
+        : chart(days)) +
       card(
         t.summary +
           ' · ' +
@@ -666,7 +695,7 @@
     $('#refresh').textContent = t.refresh
     if (message) $('#time').textContent = message
   }
-  const cacheKey = 'local.unified-usage.snapshot.v1'
+  const cacheKey = 'local.unified-usage.snapshot.v2'
   function fail(reason) {
     finish(reason + (lastSnapshot ? t.kept : ''))
     if (lastSnapshot) return

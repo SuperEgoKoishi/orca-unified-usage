@@ -39,6 +39,7 @@ function row(
   cacheReadTokens: number,
   outputTokens: number,
   totalTokens = inputTokens + cacheReadTokens + outputTokens,
+  hour?: number,
 ): Usage {
   const model = modelName(name)
   const base = model.replace(/ (?:\([^()]+\))+$/, '')
@@ -51,6 +52,7 @@ function row(
     : null
   return {
     provider,
+    hour,
     day,
     model,
     turns,
@@ -62,7 +64,7 @@ function row(
   }
 }
 function combine(map: Map<string, Usage>, x: Usage) {
-  const key = x.day + '|' + x.provider + '|' + x.model
+  const key = x.day + '|' + x.provider + '|' + x.model + '|' + (x.hour ?? '')
   const old = map.get(key)
   if (!old) {
     map.set(key, { ...x })
@@ -78,10 +80,34 @@ function combine(map: Map<string, Usage>, x: Usage) {
     old[k] += x[k]
   if (old.cost !== null && x.cost !== null) old.cost += x.cost
 }
-export function native(provider: string, data: any): Usage[] {
+function timestamp(value: unknown, fallback: Date) {
+  if (typeof value === 'string' && !/\d{2}:\d{2}/.test(value)) return fallback
+  if (typeof value !== 'number' && typeof value !== 'string') return fallback
+  const time = new Date(typeof value === 'number' && value < 1e11 ? value * 1000 : value)
+  return Number.isFinite(+time) ? time : fallback
+}
+
+export function hourly(rows: Usage[], at: Date): Snapshot['todayHourly'] {
+  // Keep future columns empty even when a source clock runs ahead.
+  const day = localDay(at)
+  const slots: Snapshot['todayHourly'] = Array.from({ length: 24 }, (_, hour) =>
+    ({ hour, tokens: {}, total: 0 }))
+  for (const x of rows) {
+    if (x.day !== day) continue
+    const slot = slots[Math.min(x.hour ?? at.getHours(), at.getHours())]
+    slot.tokens[x.provider] = (slot.tokens[x.provider] ?? 0) + x.totalTokens
+    slot.total += x.totalTokens
+  }
+  return slots
+}
+
+export function native(provider: string, data: any, modified = new Date()): Usage[] {
   if (!Array.isArray(data.dailyAggregates)) throw Error()
   return data.dailyAggregates.flatMap((a: any) => {
     if (!/^\d{4}-\d\d-\d\d$/.test(a?.day)) return []
+    const time = timestamp(a.timestamp ?? a.updatedAt ?? data.updatedAt, modified)
+    const hour = Number.isInteger(a.hour) && a.hour >= 0 && a.hour < 24
+      ? a.hour : localDay(time) === a.day ? time.getHours() : undefined
     const cached = count(a.cachedInputTokens ?? a.cacheReadTokens),
       input = count(a.inputTokens),
       out = count(a.outputTokens),
@@ -101,13 +127,14 @@ export function native(provider: string, data: any): Usage[] {
         cached,
         out,
         total || undefined,
+        hour,
       ),
     ]
   })
 }
 
 // Only decode the scalar metadata prefix. Skip payload bytes until the next newline.
-function parsePrefix(buf: Buffer) {
+function parsePrefix(buf: Buffer, modified: Date) {
   const fields: Record<string, any> = Object.create(null)
   let i = 0
   function space() {
@@ -155,23 +182,23 @@ function parsePrefix(buf: Buffer) {
   }
   if (fields.source === 'SYSTEM' && fields.type === 'CHECKPOINT')
     fields.model = 'checkpoint'
-  else if (fields.source !== 'MODEL' || !fields.model || !fields.created_at)
+  else if (fields.source !== 'MODEL' || !fields.model)
     return
-  const d = new Date(fields.created_at)
+  const d = timestamp(fields.created_at, modified)
   const input = count(fields.input_tokens),
     c = count(fields.cache_read_tokens),
     o = count(fields.output_tokens)
   if (Number.isFinite(+d) && input + c + o)
-    return row('Antigravity', localDay(d), fields.model, 1, input, c, o)
+    return row('Antigravity', localDay(d), fields.model, 1, input, c, o, undefined, d.getHours())
 }
-async function scanFile(path: string) {
+async function scanFile(path: string, modified: Date) {
   const rows = new Map<string, Usage>()
   const prefix = Buffer.alloc(2048)
   let length = 0,
     last = 0
   function finish() {
     if (last === 125 && length) {
-      const x = parsePrefix(prefix.subarray(0, length))
+      const x = parsePrefix(prefix.subarray(0, length), modified)
       if (x) combine(rows, x)
     }
     length = last = 0
@@ -290,13 +317,13 @@ export class Scanner {
             }
           }
           if (!item.turns) continue
-          const fallback = localDay(
-            new Date(Math.max(file.mtimeMs, wal?.mtimeMs ?? 0)),
-          )
+          const modified = new Date(Math.max(file.mtimeMs, wal?.mtimeMs ?? 0))
+          const fallback = localDay(modified) + ' ' + modified.getHours()
           const days = weights.get(basename(folder)) ?? new Map([[fallback, 1]])
           const total = [...days.values()].reduce((a, b) => a + b, 0)
           let n = 0
-          for (const [day, w] of days) {
+          for (const [key, w] of days) {
+            const [day, hour] = key.split(' ')
             const share = (x: number) =>
               Math.round((x * (n + w)) / total) - Math.round((x * n) / total)
             rows.push(
@@ -308,6 +335,8 @@ export class Scanner {
                 share(item.input),
                 0,
                 share(item.output),
+                undefined,
+                Number(hour ?? modified.getHours()),
               ),
             )
             n += w
@@ -344,7 +373,7 @@ export class Scanner {
           seen.add(path)
           let item = this.cache.get(path)
           if (!item || item.mtime !== mtime || item.size !== size) {
-            item = { mtime, size, rows: await scanFile(path) }
+            item = { mtime, size, rows: await scanFile(path, new Date(mtime)) }
             this.scans++
             this.cache.set(path, item)
           }
@@ -406,13 +435,16 @@ export class Scanner {
       health.Quota = '正常 · ' + live.error
     else if (live.error && health.Quota) health.Quota += ' · ' + live.error
     const rows = new Map<string, Usage>()
+    const timed: Usage[] = []
+    function add(x: Usage) {
+      timed.push(x)
+      combine(rows, { ...x, hour: undefined })
+    }
     for (const provider of ['Codex', 'Claude', 'OpenCode', 'Muse']) {
-      let records = await source(provider, async () =>
-        native(
-          provider,
-          await json('orca-' + provider.toLowerCase() + '-usage.json'),
-        ),
-      )
+      let records = await source(provider, async () => {
+        const name = 'orca-' + provider.toLowerCase() + '-usage.json'
+        return native(provider, await json(name), (await stat(join(orca, name))).mtime)
+      })
       if (provider === 'Codex') {
         const live = await source('Codex live', async () =>
           native(provider, {
@@ -421,14 +453,14 @@ export class Scanner {
         )
         records = replaceDays(records, live)
       }
-      for (const x of records) combine(rows, x)
+      for (const x of records) add(x)
     }
     for (const x of await source('Antigravity', async () => {
       const a = await this.agy(join(orca, 'agy-sessions'))
       if (a.errors) health.Antigravity = '降级 · ' + a.errors + ' 处读取失败'
       return a.rows
     }))
-      combine(rows, x)
+      add(x)
     const sessions = await source('Cursor ACP', async () => {
       const list: Activity[] = []
       for (const dir of await dirs(join(cursor, 'acp-sessions'))) {
@@ -464,7 +496,7 @@ export class Scanner {
           try {
             for (const r of db
               .prepare(
-                "select conversationId id,date(timestamp/1000,'unixepoch','localtime') day,count(distinct requestId) n from ai_code_hashes group by 1,2 order by 2",
+                "select id, strftime('%Y-%m-%d %H', ts/1000,'unixepoch','localtime') day, count(*) n from (select conversationId id, min(timestamp) ts from ai_code_hashes where requestId is not null group by conversationId, requestId) group by 1,2 order by 2",
               )
               .all()) {
               if (!r.id || !r.day || !r.n) continue
@@ -498,15 +530,17 @@ export class Scanner {
         health['Cursor 估算'] = '降级 · ' + a.errors + ' 个存储读取失败'
       return a.rows
     }))
-      combine(rows, x)
+      add(x)
+    const at = new Date()
     return {
+      todayHourly: hourly(timed, at),
       daily: bucket(
         [...rows.values()],
         pools.find((p) => p.label === 'Cursor 周')?.points ?? [],
         sessions,
         tracking,
       ),
-      at: Date.now(),
+      at: +at,
       health,
       pools,
       rows: [...rows.values()],

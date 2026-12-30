@@ -82,6 +82,27 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
   assert.ok(bars.includes('title="Codex 19.9M / Cursor 0.45M"'))
   assert.ok(bars.includes('#9963ed'))
   assert.equal(runInNewContext('compact(100)', context), '<0.01M')
+  Object.assign(context.sample, {
+    todayHourly: Array.from({ length: 24 }, (_, hour) => ({
+      hour, total: hour === 9 ? 1500000 : 0,
+      tokens: hour === 9 ? { Codex: 1000000, Cursor: 500000 } : {},
+    })),
+  })
+  nodes['#range'].value = '1'
+  nodes['#range'].onchange()
+  const today = nodes.main.innerHTML
+  assert.ok(today.includes('今日每小时消耗'))
+  assert.equal(today.split('class="bar"').length - 1, 24)
+  assert.equal(today.match(/class="axis">[0-9]{2}</g).length, 7)
+  assert.ok(today.includes('title="09:00–09:59 1.50M"'))
+  assert.ok(today.includes('title="09:00–09:59 0.50M" style="border-radius:3px 3px 0 0'))
+  Object.assign(context.sample, { language: 'en' })
+  nodes['#range'].onchange()
+  assert.ok(nodes.main.innerHTML.includes('Hourly Token Trend'))
+  nodes['#range'].value = '7'
+  nodes['#range'].onchange()
+  assert.ok(nodes.main.innerHTML.includes('Daily Token Trend'))
+  assert.equal(nodes.main.innerHTML.split('class="bar"').length - 1, 7)
 })
 
 test('panel timeout unlocks refresh and titles show source and sample', async () => {

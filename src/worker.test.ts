@@ -2,8 +2,23 @@ import { test, assert } from 'orca/testing'
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Scanner, native } from './data'
+import { Scanner, native, hourly, localDay } from './data'
 import { readings } from './quota'
+test('local hours preserve provider totals and daily-only update time', () => {
+  const at = new Date(2026, 11, 30, 18)
+  const day = localDay(at)
+  const rows = ['Claude', 'OpenCode', 'Muse'].flatMap(provider =>
+    native(provider, { dailyAggregates: [
+      { day, timestamp: new Date(2026, 11, 30, 9).toISOString(), inputTokens: 7 },
+      { day, inputTokens: 3 },
+    ] }, at))
+  const slots = hourly(rows, at)
+  assert.deepEqual(slots.map(x => x.hour), Array.from({ length: 24 }, (_, i) => i))
+  assert.equal(slots[9].tokens.Claude, 7)
+  assert.equal(slots[18].total, 9)
+  assert.equal(slots.reduce((n, x) => n + x.total, 0), rows.reduce((n, x) => n + x.totalTokens, 0))
+})
+
 test('metadata, truncated records, cache hits and invalidation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'usage-'))
   try {
@@ -24,6 +39,7 @@ test('metadata, truncated records, cache hits and invalidation', async () => {
     await writeFile(file, line + '\nbad\n' + line.slice(0, -1))
     const scanner = new Scanner()
     const a = await scanner.agy(root)
+    assert.equal(a.rows[0].hour, new Date('2026-01-01T12:00:00Z').getHours())
     assert.equal(a.rows[0].totalTokens, 15)
     assert.equal(a.rows[0].cost, null)
     await scanner.agy(root)
@@ -134,7 +150,6 @@ test('worker handles missing roots and manual refresh', async () => {
   }
 })
 
-import { localDay } from './data'
 test('expired windows are marked stale', () => {
   const p = readings(
     { series: { 'local|codex|a|session': { points: [[1, 99, 2]] } } },
@@ -223,8 +238,8 @@ test('Cursor byte estimates, weighted dates and cache invalidation', async () =>
           [
             'thread',
             new Map([
-              ['2026-01-01', 1],
-              ['2026-01-02', 3],
+              ['2026-01-01 09', 1],
+              ['2026-01-02 11', 3],
             ]),
           ],
         ]),
@@ -234,6 +249,7 @@ test('Cursor byte estimates, weighted dates and cache invalidation', async () =>
       a.rows.map((x) => x.totalTokens),
       [2, 2],
     )
+    assert.deepEqual(a.rows.map(x => x.hour), [9, 11])
     assert.equal(a.rows[0].cost, null)
     await run()
     assert.equal(scanner.storeReads, 1)
