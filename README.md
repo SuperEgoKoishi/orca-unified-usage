@@ -2,20 +2,69 @@
 
 ![Unified Usage](assets/cover.png)
 
+[English](#english) · [简体中文](#简体中文)
+
+## English
+
+Unified Usage brings quota balances, daily token usage and estimated USD costs into one [Orca](https://github.com/stablyai/orca) sidebar. All preview figures are simulated.
+
+![English panel with quota balances and a seven-day token breakdown](assets/screenshot-en.png)
+
+### Install
+
+Requires Orca 1.4.300 or later. Once listed, select the community source in the plugin marketplace, search for **Unified Usage** and check that the publisher is `superegokoishi`. You can also install directly from GitHub.
+
+```sh
+orca plugin install https://github.com/SuperEgoKoishi/orca-unified-usage
+```
+
+This plugin runs as a trusted worker with your account’s access. Review the source and permissions before repeating the command with the `--approve <fingerprint>` shown by Orca.
+
+### Read the dashboard
+
+- Check remaining percentages and reset countdowns for Gemini and 3P (five-hour and weekly), Cursor (weekly and Other monthly) and Codex (five-hour and weekly). Hover for the sample time, source and any fallback reason.
+- Choose Today, Last 7d, Last 30d or All time. Hover over a bar segment for usage in millions of tokens. Scroll within the chart for longer periods.
+- Compare calls, uncached input, cache reads, output and total tokens by provider. Unpriced usage is excluded from cost estimates. An asterisk marks partial estimates. Cursor usage is estimated from local context size and distributed by requests or file date.
+
+### Settings and data access
+
+In plugin settings, **Language** defaults to `auto`. Chinese locales (`zh*`) use Simplified Chinese and all others use English. Select `zh` or `en` to override it on the next refresh. Set `pollIntervalSeconds` to change the 60-second interval (minimum 15). Leave `orcaRoot` and `cursorRoot` empty for automatic detection.
+
+The plugin aggregates data locally and does not upload sessions or usage records. It reads these sources and invokes the local agy CLI for live quotas.
+
+| Source | Data |
+| --- | --- |
+| `<APPDATA>/orca/` | Quota readings and native usage files for Codex, Claude, OpenCode and Muse |
+| `agy usage --json` and `agy-sessions/` under the Orca root | Live Antigravity balances and session tokens, with cached readings if live quotas are unavailable |
+| `~/.codex/sessions/` and `~/.codex/archived_sessions/` | Incremental rollout events for today's totals |
+| `~/.cursor/` | ACP sessions, chats and read-only AI tracking database snapshots. Recent WAL changes may be missing. |
+
+### Development
+
+Run `orca plugin validate .`, `orca plugin test .` and `orca plugin check .` from the repository root. Use `orca plugin dev watch .` for live reload. Released under the [MIT License](LICENSE).
+
+## 简体中文
+
 > 预览中的额度、用量与费用均为模拟数据。
 
-适用于 [Orca](https://github.com/stablyai/orca) 的本地多模型额度、Token 消耗与 Cursor 活跃度统一看板插件（`v0.4.5`）。
+适用于 [Orca](https://github.com/stablyai/orca) 的本地多模型额度、Token 消耗与 Cursor 活跃度统一看板插件（`v0.4.6`）。
 
 全部数据均在本机以只读方式采集与聚合，不向任何第三方服务上传会话或用量信息。
 
-## 核心功能
+### 语言设置
+
+在插件设置中选择 **Language / 语言**。默认 `auto` 跟随系统，`zh*` 环境显示简体中文，其余显示英文。选择 `zh` 或 `en` 可固定语言，设置变更触发刷新后生效。
+
+![中文界面与模拟数据](assets/screenshot-light.png)
+
+### 核心功能
 
 - **实时额度池监控**：集中展示 Antigravity（Gemini 5h / 周、3P 5h / 周）、Codex（5h / 周）与 Cursor（周 / Other 月）的剩余额度百分比、重置时间与倒计时，自动识别窗口过期状态。
 - **每日消耗趋势图**：按日以堆叠柱状图展示各 Provider（Antigravity、Codex、Claude、OpenCode、Muse、Cursor 估算）的 Token 消耗变化，支持切换「今日 / 近 7 天 / 近 30 天 / 全部」。
 - **全模型汇总与费用估算**：按来源聚合调用次数、输入 Token（不含缓存）、缓存命中、输出 Token、总 Token 及参考估算 USD（未收录定价的模型清晰标注未计价）。
 - **轻量增量扫描与只读保护**：基于文件大小与修改时间缓存解析结果，SQLite 采用只读模式并在 WAL / 锁冲突时自动降级，避免干扰宿主或其他 IDE 进程。
 
-## 数据源说明
+### 数据源说明
 
 插件仅在本地读取以下数据源（可在插件设置中自定义目录路径与刷新间隔）：
 
@@ -28,7 +77,7 @@
 
 > 说明：默认配置会跟随系统环境变量（`APPDATA`、`USERPROFILE` / `HOME`）自动定位目录，也可在 Orca 插件设置中手动指定 `orcaRoot`、`cursorRoot` 与 `pollIntervalSeconds`（默认 60 秒，最小 15 秒）。
 
-## 安装方式
+### 安装方式
 
 需要 Orca 1.4.300 或更高版本。社区市场收录后，在 Orca 插件市场中选择社区来源，搜索 **Unified Usage**，核对发布者为 `superegokoishi` 后安装。
 
@@ -40,7 +89,7 @@ orca plugin install https://github.com/SuperEgoKoishi/orca-unified-usage
 
 由于本插件采用 `trusted-worker` 执行模式（需要读取本机 Orca / Cursor / Codex 数据目录及调用本机 `agy` CLI），首次加载或启用时需按 Orca CLI 提示使用 `--approve <fingerprint>` 确认授权。
 
-## 本地开发与验证
+### 本地开发与验证
 
 ```sh
 # 校验插件清单
@@ -56,6 +105,6 @@ orca plugin check .
 orca plugin dev watch .
 ```
 
-## 许可协议
+### 许可协议
 
 本项目基于 [MIT License](./LICENSE) 开源。

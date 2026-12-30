@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "unified-usage",
   "name": "Unified Usage",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Local quota, token and Cursor activity dashboard",
   "license": "MIT",
   "repository": "https://github.com/SuperEgoKoishi/orca-unified-usage",
@@ -30,20 +30,37 @@
     ],
     "settings": [
       {
+        "key": "language",
+        "title": "Language / 语言",
+        "description": "Auto uses Chinese for zh locales and English otherwise. 自动模式跟随系统语言，非中文环境使用英语。",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "zh",
+          "en"
+        ],
+        "enumLabels": [
+          "Auto (Follow System)",
+          "简体中文",
+          "English"
+        ]
+      },
+      {
         "key": "pollIntervalSeconds",
-        "title": "刷新间隔（秒，最少 15）",
+        "title": "Refresh interval (seconds, min 15) / 刷新间隔（秒，最少 15）",
         "type": "number",
         "default": 60
       },
       {
         "key": "orcaRoot",
-        "title": "Orca 数据目录（留空自动检测）",
+        "title": "Orca data directory / Orca 数据目录（留空自动检测）",
         "type": "string",
         "default": ""
       },
       {
         "key": "cursorRoot",
-        "title": "Cursor 数据目录（留空自动检测）",
+        "title": "Cursor data directory / Cursor 数据目录（留空自动检测）",
         "type": "string",
         "default": ""
       }
@@ -65,6 +82,12 @@
     "alt": "Unified Usage plugin cover showing real-time AI quota pools, stacked daily token trends, and cost breakdown"
   },
   "screenshots": [
+    {
+      "path": "assets/screenshot-en.png",
+      "alt": "English dashboard with eight quota pools, a seven-day token chart and estimated costs by provider",
+      "caption": "English · Weekly usage with simulated data",
+      "theme": "light"
+    },
     {
       "path": "assets/screenshot-light.png",
       "alt": "Unified Usage sidebar panel in light theme showing real-time quota remaining bars, 7-day stacked token trend chart, and multi-provider cost summary",

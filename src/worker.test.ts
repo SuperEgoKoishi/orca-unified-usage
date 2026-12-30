@@ -255,6 +255,8 @@ test('manual scans during polling queue one live retry and recover from failed s
     release: any,
     poll: any,
     fail = false
+  let language = 'auto',
+    changed: any
   const stop = start(
     {
       panels: {
@@ -265,7 +267,12 @@ test('manual scans during polling queue one live retry and recover from failed s
           events.push(s)
         },
       },
-      settings: { get: async () => ({}), onDidChange() {} },
+      settings: {
+        get: async () => ({ language }),
+        onDidChange(fn: any) {
+          changed = fn
+        },
+      },
       commands: { register() {} },
     } as any,
     {
@@ -306,6 +313,12 @@ test('manual scans during polling queue one live retry and recover from failed s
     poll()
     await tick()
     assert.equal(scans, 4)
+    assert.equal(events[0].language, 'auto')
+    language = 'en'
+    changed()
+    await tick()
+    assert.equal(events.at(-2).language, 'en')
+    assert.equal(events.at(-1).language, 'en')
   } finally {
     stop()
   }

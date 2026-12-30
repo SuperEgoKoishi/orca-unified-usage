@@ -23,8 +23,14 @@
     font: 12px/1.36 system-ui;
     font-variant-numeric: tabular-nums;
   }
-  header { flex-wrap: nowrap !important; white-space: nowrap }
-  #time { overflow: hidden; text-overflow: ellipsis }
+  header {
+    flex-wrap: nowrap !important;
+    white-space: nowrap;
+  }
+  #time {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   header,
   .flex {
     display: flex;
@@ -65,7 +71,10 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(175px, 45%)), 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(175px, 45%)), 1fr)
+    );
     gap: 6px 14px;
   }
   .track {
@@ -164,6 +173,69 @@
       padding: 3px 1px;
     }
   }
+  .grid .flex,
+  .legend {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .grid .flex span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .grid b {
+    flex: none;
+  }
+  .legend {
+    justify-content: space-between;
+    gap: 2px;
+  }
+  @media (max-width: 520px) {
+    section {
+      padding: 6px;
+    }
+    .grid {
+      gap: 4px 8px;
+      font-size: 11px;
+    }
+    .legend,
+    table,
+    small,
+    p {
+      font-size: 10px;
+    }
+    .legend svg {
+      display: none;
+    }
+    em {
+      width: 6px;
+      height: 6px;
+      margin-right: 2px;
+    }
+    h3 {
+      font-size: 12px;
+    }
+    td {
+      padding: 2px 1px;
+    }
+  }
+  @media (max-height: 720px) {
+    section {
+      padding-block: 4px;
+      margin-top: 4px;
+    }
+    .grid {
+      row-gap: 2px;
+    }
+    h3 {
+      margin-bottom: 2px;
+    }
+    .bar {
+      height: clamp(36px, calc(100vh - 560px), 80px);
+    }
+    td {
+      padding-block: 1px;
+    }
+  }
 </style>
 <header>
   <select id="range">
@@ -180,6 +252,114 @@
   window.orca.on('theme', (t) =>
     document.documentElement.classList.toggle('dark', t.colorScheme === 'dark'),
   )
+  const messages = {
+    zh: {
+      ranges: ['今日', '近7天', '近30天', '全部'],
+      refresh: '刷新',
+      busy: '刷新中…',
+      failed: '刷新失败',
+      timeout: '刷新超时',
+      updated: '更新于 ',
+      sync: '额度同步中…',
+      fallback: '额度降级',
+      pools: '实时额度池 · 剩余',
+      empty: '暂无采样',
+      trend: '每日消耗趋势',
+      summary: '全模型（含估算）',
+      account: '账号 ',
+      weekly: '周',
+      monthly: '月',
+      left: (x) => '剩余 ' + x,
+      reset: '重置 ',
+      expired: '窗口已到期',
+      previous: '上次剩余 ',
+      planned: '曾计划重置 ',
+      pending: '待新采样',
+      unknown: '未知',
+      live: 'agy 实时',
+      cache: 'Orca 本地缓存',
+      sampled: '采样 ',
+      reason: (x) => x,
+      estimate: ' (估)',
+      estimated: ' (估算)',
+      note: 'Cursor 依据本地上下文估算，按请求数分摊，缺失时按文件修改日计。',
+      columns: ['来源', '次数', '输入', '缓存', '输出', 'Token', '估费 USD'],
+      unpriced: '未计价',
+      extra: ' + 未计价',
+      detail: '输入不含缓存 · checkpoint 单列 · * 含未计价项目',
+    },
+    en: {
+      ranges: ['Today', 'Last 7d', 'Last 30d', 'All time'],
+      refresh: 'Refresh',
+      busy: 'Refreshing…',
+      failed: 'Refresh failed',
+      timeout: 'Refresh timed out',
+      updated: 'Updated ',
+      sync: 'Syncing quotas…',
+      fallback: 'Cached quotas',
+      pools: 'Live Quota Pools · Remaining',
+      empty: 'No samples yet',
+      trend: 'Daily Token Trend',
+      summary: 'All Providers (Est.)',
+      account: 'Account ',
+      weekly: 'Weekly',
+      monthly: 'Monthly',
+      left: (x) => x + ' left',
+      reset: 'Resets ',
+      expired: 'Expired',
+      previous: 'Last remaining ',
+      planned: 'Scheduled reset ',
+      pending: 'Awaiting sample',
+      unknown: 'Unknown',
+      live: 'agy live',
+      cache: 'Orca local cache',
+      sampled: 'Sampled ',
+      reason: (x) =>
+        'Fallback: ' +
+        (/未找到/.test(x)
+          ? 'agy CLI not found'
+          : /超时|timeout/.test(x)
+            ? 'agy usage timed out'
+            : /无.*数据/.test(x)
+              ? 'No quota data'
+              : 'agy usage failed'),
+      estimate: ' (est.)',
+      estimated: ' (est.)',
+      note: 'Cursor estimates use local context, split by request count or file date.',
+      columns: [
+        'Provider',
+        'Calls',
+        'Input',
+        'Cache',
+        'Output',
+        'Tokens',
+        'Est. USD',
+      ],
+      unpriced: 'Unpriced',
+      extra: ' + unpriced',
+      detail:
+        'Input excludes cache · Separate checkpoints · * Includes unpriced usage',
+    },
+  }
+  let t, locale
+  function setLanguage(mode) {
+    const lang =
+      mode === 'zh' || mode === 'en'
+        ? mode
+        : /^zh/i.test(globalThis.navigator?.language ?? 'en')
+          ? 'zh'
+          : 'en'
+    t = messages[lang]
+    locale = lang === 'zh' ? 'zh-CN' : 'en-US'
+    document.documentElement.lang = lang
+    Array.from($('#range').options).forEach(
+      (o, i) => (o.textContent = t.ranges[i]),
+    )
+    const button = $('#refresh')
+    button.textContent = button.disabled ? t.busy : t.refresh
+    $('#time').textContent = t.busy
+  }
+  setLanguage()
   const colors = {
     Antigravity: '#14b89b',
     Codex: '#5576ee',
@@ -194,7 +374,7 @@
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;')
-  const fmt = (x) => x.toLocaleString(),
+  const fmt = (x) => x.toLocaleString(locale),
     pct = (x) => +x.toFixed(2) + '%',
     compact = (x) =>
       x > 0 && x < 10000 ? '<0.01M' : (x / 1e6).toFixed(x >= 1e7 ? 1 : 2) + 'M'
@@ -224,7 +404,7 @@
     const short =
       typeof c === 'number'
         ? shortNumber.format(c)
-        : c.replace(' + 未计价', '*').replace(' (估算)', '').replace('估算 USD', 'USD')
+        : c.replace(t.extra, '*').replace(t.estimated, '')
     return full === short
       ? esc(full)
       : '<span class="full">' +
@@ -268,61 +448,61 @@
     const title =
       '<span>' +
       icon(brand) +
-      esc(p.label) +
-      (duplicate ? ' · 账号 ' + esc(p.account) : '') +
+      esc(p.label.replace(/周$/, t.weekly).replace(/月$/, t.monthly)) +
+      (duplicate ? ' · ' + t.account + esc(p.account) : '') +
       '</span>'
     const d = new Date(p.sample * 1000)
-    const pad = n => String(n).padStart(2,'0')
-    const stamp = [d.getMonth()+1,d.getDate()].map(pad).join('/') + ' ' +
-      [d.getHours(),d.getMinutes(),d.getSeconds()].map(pad).join(':')
+    const pad = (n) => String(n).padStart(2, '0')
+    const stamp =
+      [d.getMonth() + 1, d.getDate()].map(pad).join('/') +
+      ' ' +
+      [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad).join(':')
     const reason = /^(Gemini|3P)/.test(p.label) && data?.liveError
-    const tip = esc((p.live ? 'agy 实时' : 'Orca 本地缓存') + ' · 采样 ' + stamp +
-      (reason ? ' · ' + reason : ''))
-    if (p.stale) {
-      const resetTxt = p.reset
-        ? new Date(p.reset * 1000).toLocaleString('zh-CN', {
-            month: 'numeric',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          })
-        : '--'
+    const reset = p.reset ? new Date(p.reset * 1000) : null
+    const resetTxt = reset
+      ? [reset.getMonth() + 1, reset.getDate()].map(pad).join('/') +
+        ' ' +
+        [reset.getHours(), reset.getMinutes()].map(pad).join(':')
+      : t.unknown
+    const tip = esc(
+      (p.live ? t.live : t.cache) +
+        ' · ' +
+        t.sampled +
+        stamp +
+        (reason ? ' · ' + t.reason(reason) : '') +
+        (p.stale
+          ? ' · ' + t.previous + pct(p.remaining) + ' · ' + t.planned + resetTxt
+          : ''),
+    )
+    if (p.stale)
       return (
-        '<div title="' + tip +
-        '">' +
+        '<div title="' +
+        tip +
+        '"><div class="flex">' +
         title +
-        ' · 窗口已到期 · 上次剩余 ' +
-        pct(p.remaining) +
-        ' · 曾计划重置 ' +
-        resetTxt +
-        ' · 待新采样</div>'
+        '<b>' +
+        t.expired +
+        '</b></div><div class="track"></div><small>' +
+        t.pending +
+        '</small></div>'
       )
-    }
     const n = p.remaining,
       color = n <= 10 ? '#e14c57' : n <= 30 ? '#e7a317' : '#17b57c'
     return (
-      '<div title="' + tip +
+      '<div title="' +
+      tip +
       '"><div class="flex">' +
       title +
-      '<b>剩余 ' +
-      pct(n) +
+      '<b>' +
+      t.left(pct(n)) +
       '</b></div><div class="track"><i style="background:' +
       color +
       ';width:' +
       n +
-      '%"></i></div><small>重置 ' +
-      (p.reset
-        ? new Date(p.reset * 1000).toLocaleString('zh-CN', {
-            month: 'numeric',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          }) +
-          ' · ' +
-          p.eta
-        : '--') +
+      '%"></i></div><small>' +
+      t.reset +
+      resetTxt +
+      (reset ? ' · ' + (p.eta === '待采样' ? t.pending : esc(p.eta)) : '') +
       '</small></div>'
     )
   }
@@ -337,7 +517,7 @@
           '"></em>' +
           icon(k) +
           k +
-          (k === 'Cursor' ? ' (估)' : '') +
+          (k === 'Cursor' ? t.estimate : '') +
           '</span>',
       )
       .join('')
@@ -371,19 +551,25 @@
             '</b><div class="bar">' +
             '<div style="display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:5px 5px 0 0;height:' +
             (100 * d.total) / max +
-            '%;min-height:' + (active.length ? 2 : 0) + 'px">' +
-            bars + '</div>' +
+            '%;min-height:' +
+            (active.length ? 2 : 0) +
+            'px">' +
+            bars +
+            '</div>' +
             '</div><div class="axis">' +
             d.day.slice(5) +
             '</div></div>'
           )
         })
         .join('') +
-      '</div></div><small>Cursor 依据本地上下文估算，按请求数分摊，缺失时按文件修改日计。</small>'
+      '</div></div><small>' +
+      t.note +
+      '</small>'
     )
   }
   let data
   function render(s) {
+    setLanguage(s.language)
     data = s
     const key = (d) =>
       [
@@ -419,13 +605,13 @@
     const cost = (a) =>
       '$' +
       sum(a, 'cost').toFixed(3) +
-      (a.some((r) => r.cost == null) ? ' + 未计价' : '')
+      (a.some((r) => r.cost == null) ? t.extra : '')
     function breakdown() {
       const groups = Object.groupBy(rows, (r) => r.provider)
       return table(
-        ['来源', '次数', '输入', '缓存', '输出', 'Token', '估算 USD'],
+        t.columns,
         Object.entries(groups).map(([k, a]) => [
-          k.replace(/^Cursor/, 'Cursor (估算)'),
+          k.replace(/^Cursor/, 'Cursor' + t.estimated),
           ...[
             'turns',
             'inputTokens',
@@ -433,61 +619,74 @@
             'outputTokens',
             'totalTokens',
           ].map((j) => sum(a, j)),
-          k.startsWith('Cursor') ? '未计价' : cost(a),
+          a.every((r) => r.cost == null) ? t.unpriced : cost(a),
         ]),
       )
     }
-    $('#time').textContent = '更新于 ' + end.toLocaleTimeString('zh-CN',{hour12:false}) + (s.refreshingLive ? ' · 额度同步中…' : s.liveError ? ' · 额度降级' : '')
+    $('#time').textContent =
+      t.updated +
+      end.toLocaleTimeString(locale, { hourCycle: 'h23' }) +
+      (s.refreshingLive
+        ? ' · ' + t.sync
+        : s.liveError
+          ? ' · ' + t.fallback
+          : '')
     $('main').innerHTML =
       card(
-        '实时额度池 · 剩余',
+        t.pools,
         '<div class="grid">' +
-          (s.pools.map(gauge).join('') || '暂无采样') +
+          (s.pools.map(gauge).join('') || t.empty) +
           '</div>',
       ) +
-      card('每日消耗趋势', chart(days)) +
+      card(t.trend, chart(days)) +
       card(
-        '全模型（含估算） · ' +
+        t.summary +
+          ' · ' +
           fmt(sum(rows, 'totalTokens')) +
           ' Tokens · ' +
           cost(rows),
-        '<p>输入不含缓存 · checkpoint 单列 · * 含未计价项目</p>' +
-          breakdown(),
+        '<p>' + t.detail + '</p>' + breakdown(),
       )
     $('#plot').scrollLeft = $('#plot').scrollWidth
   }
-  let timer, requestId = 0, waiting = false
+  let timer,
+    requestId = 0,
+    waiting = false
   function finish(message = '') {
     clearTimeout(timer)
     waiting = false
     $('#refresh').disabled = false
-    $('#refresh').textContent = '刷新'
+    $('#refresh').textContent = t.refresh
     if (message) $('#time').textContent = message
   }
   function update(s) {
-    if (data && (s.at < data.at ||
-        (s.at === data.at && !data.refreshingLive && s.refreshingLive))) return
+    if (
+      data &&
+      (s.at < data.at ||
+        (s.at === data.at && !data.refreshingLive && s.refreshingLive))
+    )
+      return
     try {
       render(s)
       if (!s.refreshingLive) finish()
     } catch {
-      finish('刷新失败')
+      finish(t.failed)
     }
   }
   async function load(name) {
     const id = ++requestId
     waiting = true
     $('#refresh').disabled = true
-    $('#refresh').textContent = '刷新中…'
+    $('#refresh').textContent = t.busy
     timer = setTimeout(() => {
       ++requestId
-      finish('刷新超时')
+      finish(t.timeout)
     }, 20000)
     try {
       const s = await bridge.request(name)
       if (id === requestId && waiting) update(s)
     } catch {
-      if (id === requestId && waiting) finish('刷新失败')
+      if (id === requestId && waiting) finish(t.failed)
     }
   }
   bridge.on('usage.updated', update)

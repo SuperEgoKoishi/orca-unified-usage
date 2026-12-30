@@ -4,11 +4,17 @@ import { runInNewContext } from 'node:vm'
 import { readings } from './quota'
 test('HTML bridge renders remaining gauges and unified daily bars', () => {
   const html = readFileSync('src/panel.html', 'utf8')
-  const nodes: Record<string, any> = { '#range': { value: '7' } }
+  const nodes: Record<string, any> = {
+    '#range': { value: '7', options: [{}, {}, {}, {}] },
+  }
   const context = {
     setTimeout: () => 1,
     clearTimeout() {},
-    document: { querySelector: (k: string) => (nodes[k] ??= {}) },
+    navigator: { language: 'zh-CN' },
+    document: {
+      documentElement: {},
+      querySelector: (k: string) => (nodes[k] ??= {}),
+    },
     window: {
       orca: {
         on() {},
@@ -79,10 +85,14 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
 })
 
 test('panel timeout unlocks refresh and titles show source and sample', async () => {
-  const nodes: any = { '#range': { value: '7' } }
+  const nodes: any = { '#range': { value: '7', options: [{}, {}, {}, {}] } }
   let timeout: any
   const context: any = {
-    document: { querySelector: (k: string) => (nodes[k] ??= {}) },
+    navigator: { language: 'zh-CN' },
+    document: {
+      documentElement: {},
+      querySelector: (k: string) => (nodes[k] ??= {}),
+    },
     setTimeout: (fn: any) => (timeout = fn),
     clearTimeout() {},
     window: {
@@ -123,4 +133,79 @@ test('panel timeout unlocks refresh and titles show source and sample', async ()
     context,
   )
   assert.ok(/agy 实时 · 采样 \d\d\/\d\d \d\d:\d\d:\d\d/.test(html))
+})
+
+test('auto follows locale and explicit changes translate the entire panel', () => {
+  const nodes: any = { '#range': { value: '7', options: [{}, {}, {}, {}] } }
+  const context: any = {
+    navigator: { language: 'en-US' },
+    document: {
+      documentElement: {},
+      querySelector: (k: string) => (nodes[k] ??= {}),
+    },
+    window: {
+      orca: {
+        on() {},
+        plugin: { on() {}, request: () => new Promise(() => {}) },
+      },
+    },
+    setTimeout() {},
+    clearTimeout() {},
+    sample: {
+      at: 1,
+      rows: [],
+      daily: {},
+      pools: [{ label: 'Gemini 周', sample: 1, remaining: 75 }],
+      liveError: '降级 · agy usage 超时',
+    },
+  }
+  runInNewContext(
+    readFileSync('src/panel.html', 'utf8')
+      .split('<script>')[1]
+      .split('</script>')[0],
+    context,
+  )
+  for (const [mode, locale, en] of [
+    ['auto', 'zh-CN', false],
+    ['auto', 'en-US', true],
+    ['zh', 'en-US', false],
+    ['en', 'zh-CN', true],
+  ] as const) {
+    context.navigator.language = locale
+    context.sample.language = mode
+    runInNewContext('update(sample)', context)
+    assert.equal(nodes['#refresh'].textContent, en ? 'Refresh' : '刷新')
+    assert.equal(
+      nodes['#range'].options[1].textContent,
+      en ? 'Last 7d' : '近7天',
+    )
+    for (const word of en
+      ? [
+          'Live Quota Pools',
+          'Daily Token Trend',
+          'All Providers',
+          'Gemini Weekly',
+          'Orca local cache',
+          'Sampled',
+          'timed out',
+          'Provider',
+          'Est. USD',
+          'Input excludes cache',
+          'Cursor estimates',
+        ]
+      : [
+          '实时额度池',
+          '每日消耗趋势',
+          '全模型',
+          'Gemini 周',
+          'Orca 本地缓存',
+          '采样',
+          '超时',
+          '来源',
+          '估费 USD',
+          '输入不含缓存',
+          'Cursor 依据',
+        ])
+      assert.ok(nodes.main.innerHTML.includes(word))
+  }
 })

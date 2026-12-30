@@ -60,6 +60,10 @@ export function start(
       ),
       true,
     )
+    base.language =
+      settings.language === 'zh' || settings.language === 'en'
+        ? settings.language
+        : 'auto'
     console.info(
       'trigger=' + trigger + ' phase=local ms=' + (Date.now() - begin),
     )
@@ -143,8 +147,8 @@ export function start(
   )
   orca.panels.handle('usage.refresh', () => refresh('manual'))
   orca.commands.register('unified-usage.refresh', async () => {
-    await refresh('manual')
-    return '额度同步中'
+    const s = await refresh('manual')
+    return s.language === 'zh' ? '额度同步中…' : 'Syncing quotas…'
   })
   orca.settings.onDidChange(() => void refresh('manual').catch(() => {}))
   void refresh('poll').catch(() => {})

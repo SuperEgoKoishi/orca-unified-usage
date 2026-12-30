@@ -25,6 +25,7 @@ export type Pool = {
 }
 export type Activity = { day: string; model: string; count: number }
 export type Snapshot = {
+  language?: 'auto' | 'zh' | 'en'
   daily: Record<
     string,
     {
