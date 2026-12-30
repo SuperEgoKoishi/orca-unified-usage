@@ -94,8 +94,7 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
   assert.ok(today.includes('今日每小时消耗'))
   assert.equal(today.split('class="bar"').length - 1, 24)
   assert.equal(today.match(/class="axis">[0-9]{2}</g).length, 7)
-  assert.ok(today.includes('title="09:00–09:59 1.50M"'))
-  assert.ok(today.includes('title="09:00–09:59 0.50M" style="border-radius:3px 3px 0 0'))
+  assert.equal(today.split('title="09:00–09:59 · 1.50M&#10;Codex 1.00M&#10;Cursor').length - 1, 4)
   Object.assign(context.sample, { language: 'en' })
   nodes['#range'].onchange()
   assert.ok(nodes.main.innerHTML.includes('Hourly Token Trend'))
@@ -192,7 +191,8 @@ test('auto follows locale and explicit changes translate the entire panel', () =
     ['zh', 'en-US', false],
     ['en', 'zh-CN', true],
   ] as const) {
-    context.navigator.language = locale
+    context.window.orca.locale = locale
+    context.navigator.language = en ? 'zh-CN' : 'en-US'
     context.sample.language = mode
     runInNewContext('update(sample)', context)
     assert.equal(nodes['#refresh'].textContent, en ? 'Refresh' : '刷新')
@@ -273,6 +273,7 @@ for (const language of ['zh', 'en']) {
         assert.equal(nodes.main.innerHTML.split('<section>').length, 4)
         timeout()
       }
+      if (!zh) assert.ok(!/[\u4e00-\u9fff]/.test(JSON.stringify(nodes)))
       assert.ok(nodes.main.innerHTML.includes(reason))
       assert.ok(nodes.main.innerHTML.includes(zh ? '重试' : 'Retry'))
       assert.equal(nodes['#refresh'].disabled, false)
@@ -295,3 +296,61 @@ for (const language of ['zh', 'en']) {
     })
   }
 }
+
+test('frame settings override stale snapshots across ranges and hourly titles', async () => {
+  const nodes: any = { '#range': { value: '7', options: [{}, {}, {}, {}] } }
+  const providers = ['Antigravity', 'Codex', 'Claude', 'OpenCode', 'Muse', 'Cursor']
+  const tokens = Object.fromEntries(providers.map((name, i) => [name, (i + 1) * 1e6]))
+  const sample = {
+    at: new Date(2026, 11, 30, 12).getTime(),
+    language: 'zh',
+    pools: ['Gemini 5h', 'Gemini 周', '3P 5h', '3P 周', 'Cursor 周', 'Other 月',
+      'Codex 5h', 'Codex 周'].map((label, i) => ({
+      label, remaining: 50, sample: 1, reset: i ? 1234 : null,
+      eta: i === 1 ? '待采样' : '1d2h', stale: i === 2,
+    })),
+    liveError: '降级 · agy usage 超时',
+    daily: { '2026-12-30': { tokens } },
+    rows: providers.map(provider => ({ provider, day: '2026-12-30', cost: null })),
+    todayHourly: Array.from({ length: 24 }, (_, hour) => ({
+      hour, tokens: hour === 9 ? tokens : {}, total: hour === 9 ? 21e6 : 0,
+    })),
+  }
+  let mode = 'auto', change: any
+  const orca = {
+    locale: 'en-US',
+    settings: {
+      get: async (key: string) => key === 'language' ? mode : undefined,
+      onDidChange(fn: any) { change = fn },
+    },
+    plugin: { on() {}, request: async () => sample },
+  }
+  const context = {
+    navigator: { language: 'zh-CN' }, window: { orca },
+    localStorage: { getItem: () => JSON.stringify(sample), setItem() {} },
+    document: { documentElement: {}, querySelector: (k: string) => (nodes[k] ??= {}) },
+    setTimeout() {}, clearTimeout() {},
+  }
+  await runInNewContext(readFileSync('src/panel.html', 'utf8')
+    .split('<script>')[1].split('</script>')[0], context)
+  for (const range of ['7', '1']) {
+    nodes['#range'].value = range
+    nodes['#range'].onchange()
+    assert.ok(!/[\u4e00-\u9fff]/.test(JSON.stringify(nodes)))
+    for (const word of ['Weekly', 'Monthly', 'Unknown', 'Expired', '1d2h', 'Unpriced'])
+      assert.ok(nodes.main.innerHTML.includes(word))
+  }
+  const html = nodes.main.innerHTML
+  const tip = '09:00–09:59 · 21.0M&#10;Antigravity 1.00M&#10;Codex 2.00M&#10;' +
+    'Claude 3.00M&#10;OpenCode 4.00M&#10;Muse 5.00M&#10;Cursor (est.) 6.00M'
+  for (const tag of ['div class="day"', 'div class="bar"', 'i'])
+    assert.equal(html.split('<' + tag + ' title="' + tip + '"').length - 1, tag === 'i' ? 6 : 1)
+  assert.ok(html.includes('title="11:00–11:59 · 0.00M"'))
+  mode = 'zh'
+  await change()
+  assert.ok(nodes.main.innerHTML.includes('今日每小时消耗'))
+  orca.locale = 'zh-CN'
+  mode = 'en'
+  await change()
+  assert.ok(!/[\u4e00-\u9fff]/.test(JSON.stringify(nodes)))
+})

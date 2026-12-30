@@ -124,6 +124,8 @@
     border-radius: 3px 3px 0 0;
   }
   .hourly b {
+    z-index: 1;
+    pointer-events: none;
     white-space: nowrap;
     position: absolute;
     left: 50%;
@@ -258,11 +260,11 @@
 </style>
 <header>
   <select id="range">
-    <option value="1">今日</option>
-    <option value="7" selected>近7天</option>
-    <option value="30">近30天</option>
-    <option value="0">全部</option></select
-  ><span id="time">读取中…</span><button id="refresh">刷新</button>
+    <option value="1">Today</option>
+    <option value="7" selected>Last 7d</option>
+    <option value="30">Last 30d</option>
+    <option value="0">All time</option></select
+  ><span id="time">Loading…</span><button id="refresh">Refresh</button>
 </header>
 <main></main>
 <script>
@@ -364,12 +366,13 @@
         'Input excludes cache · Separate checkpoints · * Includes unpriced usage',
     },
   }
-  let t, locale
+  let t, locale, preference, settingsRead = 0
   function setLanguage(mode) {
+    mode = preference ?? mode
     const lang =
       mode === 'zh' || mode === 'en'
         ? mode
-        : /^zh/i.test(globalThis.navigator?.language ?? 'en')
+        : /^zh/i.test(window.orca?.locale || globalThis.navigator?.language || 'en')
           ? 'zh'
           : 'en'
     t = messages[lang]
@@ -554,13 +557,17 @@
         .map((d) => {
           const active = providers.filter((k) => d.tokens[k] > 0)
           const hour = String(d.hour).padStart(2, '0')
-          const tip = (value) => hour + ':00–' + hour + ':59 ' + esc(compact(value))
-          const label = (k) => hourly ? tip(d.tokens[k]) : k + ' ' + esc(compact(d.tokens[k]))
+          const label = (k) => k + (hourly && k === 'Cursor' ? t.estimate : '') +
+            ' ' + esc(compact(d.tokens[k]))
+          const tip = hourly ? [
+            hour + ':00–' + hour + ':59 · ' + esc(compact(d.total)),
+            ...active.map(label),
+          ].join('&#10;') : ''
           const bars = active
             .map(
               (k, i) =>
                 '<i title="' +
-                label(k) +
+                (hourly ? tip : label(k)) +
                 '" style="border-radius:' +
                 (i === active.length - 1 ? radius : '0') +
                 ';background:' +
@@ -572,11 +579,11 @@
             .join('')
           return (
             (hourly
-              ? '<div class="day" title="' + tip(d.total) + '">' +
+              ? '<div class="day" title="' + tip + '">' +
                 (d === peak ? '<b>' + esc(compact(d.total)) + '</b>' : '') + '&nbsp;'
               : '<div class="day"><b title="' + active.map(label).join(' / ') +
                 '">' + esc(compact(d.total)) + '</b>') +
-            '<div class="bar">' +
+            (hourly ? '<div class="bar" title="' + tip + '">' : '<div class="bar">') +
             '<div style="display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:' + radius + ';height:' +
             (100 * d.total) / max +
             '%;min-height:' +
@@ -696,7 +703,9 @@
     if (message) $('#time').textContent = message
   }
   const cacheKey = 'local.unified-usage.snapshot.v2'
+  let failure
   function fail(reason) {
+    failure = reason === t.timeout ? 'timeout' : 'failed'
     finish(reason + (lastSnapshot ? t.kept : ''))
     if (lastSnapshot) return
     $('main').innerHTML = card(reason,
@@ -708,6 +717,7 @@
       if (lastSnapshot && (s.at < lastSnapshot.at ||
           (s.at === lastSnapshot.at && !lastSnapshot.refreshingLive && s.refreshingLive))) return
       if (s.scanFailed && lastSnapshot) return fail(t.failed)
+      failure = undefined
       render(s)
       if (s.refreshingLive || cached) return
       if (s.scanFailed) return fail(t.failed)
@@ -720,17 +730,35 @@
       }
     }
   }
-  let subscribed
-  async function load(name) {
-    if (waiting) return
-    const id = ++requestId
-    waiting = true
-    $('#refresh').disabled = true
-    $('#refresh').textContent = t.busy
+  function showLoading() {
     if (!lastSnapshot) {
       $('main').innerHTML = [t.pools, t.trend, t.summary]
         .map((title) => card(title, '<p>' + t.busy + '</p>')).join('')
     }
+  }
+  // Settings belong to the current panel, even when a cached or in-flight
+  // snapshot still carries a previous preference.
+  async function readLanguage() {
+    const id = ++settingsRead
+    try {
+      const mode = await window.orca.settings.get('language')
+      if (id !== settingsRead || !['auto', 'zh', 'en'].includes(mode)) return
+      preference = mode
+      if (lastSnapshot) render(lastSnapshot)
+      else setLanguage(mode)
+      if (failure) fail(t[failure])
+      else if (waiting) showLoading()
+    } catch { /* Older bridges use the worker's snapshot setting. */ }
+  }
+  let subscribed
+  async function load(name) {
+    if (waiting) return
+    const id = ++requestId
+    failure = undefined
+    waiting = true
+    $('#refresh').disabled = true
+    $('#refresh').textContent = t.busy
+    showLoading()
     timer = setTimeout(() => {
       if (id === requestId && waiting) fail(t.timeout)
     }, 20000)
@@ -758,7 +786,11 @@
   } catch {}
   try {
     const saved = localStorage.getItem(cacheKey)
-    if (saved) update(JSON.parse(saved), true)
+    if (saved) update({ ...JSON.parse(saved), language: 'auto' }, true)
   } catch {}
+  if (window.orca?.settings) {
+    try { window.orca.settings.onDidChange(readLanguage) } catch {}
+    void readLanguage()
+  }
   load('usage.get')
 </script>

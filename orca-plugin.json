@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "unified-usage",
   "name": "Unified Usage",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Local quota, token and Cursor activity dashboard",
   "license": "MIT",
   "repository": "https://github.com/SuperEgoKoishi/orca-unified-usage",
@@ -31,8 +31,8 @@
     "settings": [
       {
         "key": "language",
-        "title": "Language / 语言",
-        "description": "Auto uses Chinese for zh locales and English otherwise. 自动模式跟随系统语言，非中文环境使用英语。",
+        "title": "Language",
+        "description": "Auto follows the Orca interface language, falling back to the browser locale when unavailable.",
         "type": "string",
         "default": "auto",
         "enum": [
@@ -41,26 +41,26 @@
           "en"
         ],
         "enumLabels": [
-          "Auto (Follow System)",
-          "简体中文",
+          "Auto (Follow Orca)",
+          "Simplified Chinese",
           "English"
         ]
       },
       {
         "key": "pollIntervalSeconds",
-        "title": "Refresh interval (seconds, min 15) / 刷新间隔（秒，最少 15）",
+        "title": "Refresh interval (seconds, min 15)",
         "type": "number",
         "default": 60
       },
       {
         "key": "orcaRoot",
-        "title": "Orca data directory / Orca 数据目录（留空自动检测）",
+        "title": "Orca data directory",
         "type": "string",
         "default": ""
       },
       {
         "key": "cursorRoot",
-        "title": "Cursor data directory / Cursor 数据目录（留空自动检测）",
+        "title": "Cursor data directory",
         "type": "string",
         "default": ""
       }
@@ -85,7 +85,7 @@
     {
       "path": "assets/screenshot-en.png",
       "alt": "English dashboard with eight quota pools, a seven-day token chart and estimated costs by provider",
-      "caption": "English · Weekly usage with simulated data",
+      "caption": "English \u00b7 Weekly usage with simulated data",
       "theme": "light"
     },
     {
