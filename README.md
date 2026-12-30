@@ -1,6 +1,6 @@
 # Unified Usage
 
-![Unified Usage](assets/cover.png)
+![Unified Usage](assets/cover.webp)
 
 [English](#english) · [简体中文](#简体中文)
 
@@ -8,7 +8,7 @@
 
 Unified Usage brings quota balances, daily token usage and estimated USD costs into one [Orca](https://github.com/stablyai/orca) sidebar. All preview figures are simulated.
 
-![English panel with quota balances and a seven-day token breakdown](assets/screenshot-en.png)
+![English panel with quota balances and a seven-day token breakdown](assets/screenshot-en.webp)
 
 ### Install
 
@@ -56,7 +56,7 @@ Run `orca plugin validate .`, `orca plugin test .` and `orca plugin check .` fro
 
 在插件设置中选择 **Language / 语言**。默认 `auto` 优先跟随 Orca 界面语言（`window.orca.locale`），`zh*` 环境显示简体中文，其余显示英文。选择 `zh` 或 `en` 可固定语言，设置变更触发刷新后生效。
 
-![中文界面与模拟数据](assets/screenshot-light.png)
+![中文界面与模拟数据](assets/screenshot-light.webp)
 
 ### 核心功能
 
