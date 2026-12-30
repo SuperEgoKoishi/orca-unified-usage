@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "unified-usage",
   "name": "Unified Usage",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Local quota, token and Cursor activity dashboard",
   "license": "MIT",
   "repository": "https://github.com/SuperEgoKoishi/orca-unified-usage",
@@ -52,6 +52,24 @@
   "capabilities": [
     {
       "kind": "settings:own"
+    }
+  ],
+  "author": {
+    "name": "SuperEgoKoishi",
+    "url": "https://github.com/SuperEgoKoishi"
+  },
+  "homepage": "https://github.com/SuperEgoKoishi/orca-unified-usage",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Unified Usage plugin cover showing real-time AI quota pools, stacked daily token trends, and cost breakdown"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-light.png",
+      "alt": "Unified Usage sidebar panel in light theme showing real-time quota remaining bars, 7-day stacked token trend chart, and multi-provider cost summary",
+      "caption": "Real-time quota pools, 7-day stacked token trends, and multi-provider cost breakdown",
+      "theme": "light"
     }
   ]
 }

@@ -1,6 +1,10 @@
 # Unified Usage
 
-适用于 [Orca](https://github.com/stablyai/orca) 的本地多模型额度、Token 消耗与 Cursor 活跃度统一看板插件（`v0.4.3`）。
+![Unified Usage](assets/cover.png)
+
+> 预览中的额度、用量与费用均为模拟数据。
+
+适用于 [Orca](https://github.com/stablyai/orca) 的本地多模型额度、Token 消耗与 Cursor 活跃度统一看板插件（`v0.4.5`）。
 
 全部数据均在本机以只读方式采集与聚合，不向任何第三方服务上传会话或用量信息。
 
@@ -26,7 +30,9 @@
 
 ## 安装方式
 
-在已安装 Orca CLI 的环境中直接从 GitHub 安装：
+需要 Orca 1.4.300 或更高版本。社区市场收录后，在 Orca 插件市场中选择社区来源，搜索 **Unified Usage**，核对发布者为 `superegokoishi` 后安装。
+
+也可以通过 Orca CLI 直接从 GitHub 安装：
 
 ```sh
 orca plugin install https://github.com/SuperEgoKoishi/orca-unified-usage
