@@ -11,6 +11,7 @@ export type Usage = {
 }
 export type Point = [number, number, number | null]
 export type Pool = {
+  live?: boolean
   label: string
   account: number
   windowMinutes: number
@@ -33,6 +34,8 @@ export type Snapshot = {
       generated: number
     }
   >
+  refreshingLive?: boolean
+  liveError?: string
   at: number
   pools: Pool[]
   rows: Usage[]

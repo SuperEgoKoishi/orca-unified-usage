@@ -23,6 +23,8 @@
     font: 12px/1.36 system-ui;
     font-variant-numeric: tabular-nums;
   }
+  header { flex-wrap: nowrap !important; white-space: nowrap }
+  #time { overflow: hidden; text-overflow: ellipsis }
   header,
   .flex {
     display: flex;
@@ -269,6 +271,13 @@
       esc(p.label) +
       (duplicate ? ' · 账号 ' + esc(p.account) : '') +
       '</span>'
+    const d = new Date(p.sample * 1000)
+    const pad = n => String(n).padStart(2,'0')
+    const stamp = [d.getMonth()+1,d.getDate()].map(pad).join('/') + ' ' +
+      [d.getHours(),d.getMinutes(),d.getSeconds()].map(pad).join(':')
+    const reason = /^(Gemini|3P)/.test(p.label) && data?.liveError
+    const tip = esc((p.live ? 'agy 实时' : 'Orca 本地缓存') + ' · 采样 ' + stamp +
+      (reason ? ' · ' + reason : ''))
     if (p.stale) {
       const resetTxt = p.reset
         ? new Date(p.reset * 1000).toLocaleString('zh-CN', {
@@ -280,8 +289,7 @@
           })
         : '--'
       return (
-        '<div title="上次采样 ' +
-        new Date(p.sample * 1000).toLocaleString() +
+        '<div title="' + tip +
         '">' +
         title +
         ' · 窗口已到期 · 上次剩余 ' +
@@ -294,8 +302,7 @@
     const n = p.remaining,
       color = n <= 10 ? '#e14c57' : n <= 30 ? '#e7a317' : '#17b57c'
     return (
-      '<div title="采样 ' +
-      new Date(p.sample * 1000).toLocaleString() +
+      '<div title="' + tip +
       '"><div class="flex">' +
       title +
       '<b>剩余 ' +
@@ -430,7 +437,7 @@
         ]),
       )
     }
-    $('#time').textContent = '更新于 ' + end.toLocaleTimeString()
+    $('#time').textContent = '更新于 ' + end.toLocaleTimeString('zh-CN',{hour12:false}) + (s.refreshingLive ? ' · 额度同步中…' : s.liveError ? ' · 额度降级' : '')
     $('main').innerHTML =
       card(
         '实时额度池 · 剩余',
@@ -449,17 +456,41 @@
       )
     $('#plot').scrollLeft = $('#plot').scrollWidth
   }
-  async function load(name) {
-    $('#refresh').disabled = true
+  let timer, requestId = 0, waiting = false
+  function finish(message = '') {
+    clearTimeout(timer)
+    waiting = false
+    $('#refresh').disabled = false
+    $('#refresh').textContent = '刷新'
+    if (message) $('#time').textContent = message
+  }
+  function update(s) {
+    if (data && (s.at < data.at ||
+        (s.at === data.at && !data.refreshingLive && s.refreshingLive))) return
     try {
-      render(await bridge.request(name))
-    } catch (e) {
-      $('#time').textContent = '读取失败，请刷新'
-    } finally {
-      $('#refresh').disabled = false
+      render(s)
+      if (!s.refreshingLive) finish()
+    } catch {
+      finish('刷新失败')
     }
   }
-  bridge.on('usage.updated', render)
+  async function load(name) {
+    const id = ++requestId
+    waiting = true
+    $('#refresh').disabled = true
+    $('#refresh').textContent = '刷新中…'
+    timer = setTimeout(() => {
+      ++requestId
+      finish('刷新超时')
+    }, 20000)
+    try {
+      const s = await bridge.request(name)
+      if (id === requestId && waiting) update(s)
+    } catch {
+      if (id === requestId && waiting) finish('刷新失败')
+    }
+  }
+  bridge.on('usage.updated', update)
   $('#refresh').onclick = () => load('usage.refresh')
   $('#range').onchange = () => data && render(data)
   load('usage.get')

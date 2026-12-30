@@ -71,7 +71,7 @@ export async function fetchAgyLivePools(now = Date.now()): Promise<{
 }> {
   try {
     const { stdout } = await execFileAsync('agy', ['usage', '--json'], {
-      timeout: 25_000,
+      timeout: 15_000,
       maxBuffer: 4_000_000,
       windowsHide: true,
     })

@@ -121,7 +121,10 @@ test('worker handles missing roots and manual refresh', async () => {
     const first = await worker.request('usage.get')
     assert.equal(first.rows.length, 0)
     const s = await worker.request('usage.refresh')
-    assert.deepEqual(worker.posts.map((p) => p.event), ['usage.updated', 'usage.updated'])
+    assert.deepEqual(
+      worker.posts.map((p) => p.event),
+      ['usage.updated', 'usage.updated'],
+    )
     assert.deepEqual(worker.posts[1].payload, s)
     assert.deepEqual(await worker.request('usage.get'), s)
     assert.equal(s.rows.length, 0)
@@ -240,5 +243,70 @@ test('Cursor byte estimates, weighted dates and cache invalidation', async () =>
   } finally {
     db.close()
     await rm(root, { recursive: true })
+  }
+})
+
+import { start } from './worker'
+test('manual scans during polling queue one live retry and recover from failed scans', async () => {
+  const calls: any = {},
+    events: any[] = []
+  let scans = 0,
+    runs = 0,
+    release: any,
+    poll: any,
+    fail = false
+  const stop = start(
+    {
+      panels: {
+        handle(k: string, f: any) {
+          calls[k] = f
+        },
+        post(_: string, s: any) {
+          events.push(s)
+        },
+      },
+      settings: { get: async () => ({}), onDidChange() {} },
+      commands: { register() {} },
+    } as any,
+    {
+      async snapshot() {
+        if (fail) throw Error()
+        return { at: ++scans, pools: [], health: {} }
+      },
+    } as any,
+    async () => {
+      runs++
+      if (runs === 1) await new Promise((r) => (release = r))
+      return { pools: [], error: 'timeout' }
+    },
+    ((fn: any) => {
+      poll = fn
+      return {}
+    }) as any,
+  )
+  const tick = () => new Promise((r) => setImmediate(r))
+  try {
+    await tick()
+    assert.equal(events[0].refreshingLive, true)
+    await calls['usage.refresh']()
+    const fast = await calls['usage.refresh']()
+    assert.equal(fast.at, 3)
+    assert.equal(runs, 1)
+    release()
+    await tick()
+    assert.equal(runs, 2)
+    assert.equal(events.at(-1).refreshingLive, false)
+    assert.equal(events.at(-1).liveError, 'timeout')
+    fail = true
+    const run = poll
+    poll = null
+    run()
+    await tick()
+    fail = false
+    poll()
+    await tick()
+    assert.equal(scans, 4)
+  } finally {
+    stop()
   }
 })

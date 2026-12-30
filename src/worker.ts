@@ -3,26 +3,50 @@ import type { Snapshot } from './protocol'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { Scanner } from './data'
+import { fetchAgyLivePools, mergeQuotaPools } from './agy-live'
 let stop: () => void
 export default function activate(orca: OrcaWorkerApi) {
-  const scanner = new Scanner()
+  stop = start(orca)
+}
+
+export function start(
+  orca: OrcaWorkerApi,
+  scanner = new Scanner(),
+  fetchLive = fetchAgyLivePools,
+  delay = setTimeout,
+) {
   let timer: ReturnType<typeof setTimeout>,
     closed = false,
-    current: Snapshot | undefined,
-    pending: Promise<Snapshot> | undefined
-  stop = () => {
-    closed = true
-    clearTimeout(timer)
+    seconds = 60
+  let current: Snapshot | undefined,
+    cached: Snapshot['pools'] = []
+  let generation = 0
+  let local = Promise.resolve()
+  let active: Promise<void> | undefined
+  let queued: (() => void) | undefined
+  let pending: Promise<Snapshot> | undefined
+
+  function publish(s: Snapshot) {
+    if (closed) return
+    current = s
+    orca.panels.post('usage.updated', s)
   }
-  async function load() {
+  function schedule(id: number) {
+    if (closed || id !== generation) return
+    clearTimeout(timer)
+    timer = delay(() => void refresh('poll').catch(() => {}), seconds * 1000)
+    timer.unref?.()
+  }
+  async function scan(trigger: string, id: number) {
+    const begin = Date.now()
     const settings: Record<string, unknown> = await orca.settings
       .get()
       .catch(() => ({}))
-    const seconds = Math.min(
+    seconds = Math.min(
       86400,
       Math.max(15, Number(settings.pollIntervalSeconds ?? 60) || 15),
     )
-    const s = await scanner.snapshot(
+    const base = await scanner.snapshot(
       String(
         settings.orcaRoot ||
           join(
@@ -34,31 +58,101 @@ export default function activate(orca: OrcaWorkerApi) {
         settings.cursorRoot ||
           join(process.env.USERPROFILE || homedir(), '.cursor'),
       ),
+      true,
     )
-    if (!closed) {
-      current = s
-      clearTimeout(timer)
-      timer = setTimeout(() => void refresh().catch(() => {}), seconds * 1000)
-      timer.unref?.()
-      orca.panels.post('usage.updated', s)
+    console.info(
+      'trigger=' + trigger + ' phase=local ms=' + (Date.now() - begin),
+    )
+    const now = Date.now() / 1000
+    const fresh = cached.filter(
+      (p) => now - p.sample < 300 && (!p.reset || p.reset > now),
+    )
+    const fast = {
+      ...base,
+      refreshingLive: true,
+      pools: mergeQuotaPools(base.pools, fresh),
     }
-    return s
+    if (closed || id !== generation) return fast
+    publish(fast)
+    async function sync() {
+      const t = Date.now()
+      try {
+        const result = await fetchLive().catch(() => ({
+          pools: [],
+          error: 'agy usage 失败',
+        }))
+        const error =
+          result.error || (!result.pools.length ? 'agy 无数据' : undefined)
+        const log =
+          'trigger=' +
+          trigger +
+          ' phase=agy ms=' +
+          (Date.now() - t) +
+          ' result='
+        if (error) console.warn(log + error)
+        else console.info(log + 'ok')
+        if (closed || id !== generation) return
+        cached = result.pools.map((p) => ({ ...p, live: true }))
+        publish({
+          ...base,
+          refreshingLive: false,
+          liveError: error,
+          health: { ...base.health, Quota: error || '正常 · agy 实时' },
+          pools: mergeQuotaPools(base.pools, cached),
+        })
+      } finally {
+        schedule(id)
+      }
+    }
+    const run = () => {
+      active = sync()
+        .catch(() => console.error('phase=agy failed'))
+        .finally(() => {
+          active = undefined
+          const next = queued
+          queued = undefined
+          next?.()
+        })
+    }
+    if (active) queued = run
+    else run()
+    return fast
   }
-  function refresh() {
-    return (pending ??= load().finally(() => {
-      pending = undefined
-    }))
+  function refresh(trigger: 'manual' | 'poll') {
+    const id = ++generation
+    clearTimeout(timer)
+    queued = undefined
+    const task = local.then(() => scan(trigger, id))
+    pending = task
+    local = task
+      .then(
+        () => {},
+        () => {
+          console.error('trigger=' + trigger + ' phase=local failed')
+          schedule(id)
+        },
+      )
+      .finally(() => {
+        if (pending === task) pending = undefined
+      })
+    return task
   }
-  orca.panels.handle('usage.get', async () => current ?? refresh())
-  orca.panels.handle('usage.refresh', refresh)
+  orca.panels.handle(
+    'usage.get',
+    async () => pending ?? current ?? refresh('poll'),
+  )
+  orca.panels.handle('usage.refresh', () => refresh('manual'))
   orca.commands.register('unified-usage.refresh', async () => {
-    await refresh()
-    return '已更新'
+    await refresh('manual')
+    return '额度同步中'
   })
-  orca.settings.onDidChange(() => {
-    void (pending ?? Promise.resolve()).then(() => refresh()).catch(() => {})
-  })
-  void refresh().catch(() => {})
+  orca.settings.onDidChange(() => void refresh('manual').catch(() => {}))
+  void refresh('poll').catch(() => {})
+  return () => {
+    closed = true
+    queued = undefined
+    clearTimeout(timer)
+  }
 }
 export function deactivate() {
   stop?.()

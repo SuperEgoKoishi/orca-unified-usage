@@ -358,7 +358,11 @@ export class Scanner {
       if (!seen.has(key)) this.cache.delete(key)
     return { rows, errors }
   }
-  async snapshot(orca: string, cursor: string): Promise<Snapshot> {
+  async snapshot(
+    orca: string,
+    cursor: string,
+    localOnly = false,
+  ): Promise<Snapshot> {
     const health: Record<string, string> = {}
     async function source<T>(
       name: string,
@@ -381,18 +385,21 @@ export class Scanner {
     const json = async (name: string) =>
       JSON.parse(await readFile(join(orca, name), 'utf8'))
     const now = Date.now()
-    const liveTask = this.liveQuota(now)
+    const liveTask: ReturnType<LiveQuotaFetch> = localOnly
+      ? Promise.resolve({ pools: [] })
+      : this.liveQuota(now)
     const filePools = await source('Quota', async () =>
       readings(await json('orca-usage-readings.json'), now),
     )
     const live = await liveTask
     const pools = mergeQuotaPools(filePools, live.pools)
     if (live.pools.length)
-      health.Quota = filePools.length ? '正常 · agy 实时' : '正常 · agy 实时（无历史落盘）'
+      health.Quota = filePools.length
+        ? '正常 · agy 实时'
+        : '正常 · agy 实时（无历史落盘）'
     else if (live.error && health.Quota === '正常')
       health.Quota = '正常 · ' + live.error
-    else if (live.error && health.Quota)
-      health.Quota += ' · ' + live.error
+    else if (live.error && health.Quota) health.Quota += ' · ' + live.error
     const rows = new Map<string, Usage>()
     for (const provider of ['Codex', 'Claude', 'OpenCode', 'Muse']) {
       let records = await source(provider, async () =>
@@ -403,7 +410,9 @@ export class Scanner {
       )
       if (provider === 'Codex') {
         const live = await source('Codex live', async () =>
-          native(provider, { dailyAggregates: await this.codex.scan(localDay) }),
+          native(provider, {
+            dailyAggregates: await this.codex.scan(localDay),
+          }),
         )
         records = replaceDays(records, live)
       }

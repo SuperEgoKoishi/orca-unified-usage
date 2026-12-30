@@ -6,6 +6,8 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
   const html = readFileSync('src/panel.html', 'utf8')
   const nodes: Record<string, any> = { '#range': { value: '7' } }
   const context = {
+    setTimeout: () => 1,
+    clearTimeout() {},
     document: { querySelector: (k: string) => (nodes[k] ??= {}) },
     window: {
       orca: {
@@ -56,7 +58,9 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
   )
   const manifest = JSON.parse(readFileSync('orca-plugin.json', 'utf8'))
   assert.ok(!('statusBarItems' in manifest.contributes))
-  assert.ok(!manifest.contributes.settings.some((x: any) => x.key === 'showStatusBar'))
+  assert.ok(
+    !manifest.contributes.settings.some((x: any) => x.key === 'showStatusBar'),
+  )
   const short = runInNewContext(
     'chart([{day:"2026-01-01",total:100,tokens:{Codex:100}},{day:"2026-01-02",total:5,tokens:{Codex:3,Cursor:2}}])',
     context,
@@ -72,4 +76,51 @@ test('HTML bridge renders remaining gauges and unified daily bars', () => {
   assert.ok(bars.includes('title="Codex 19.9M / Cursor 0.45M"'))
   assert.ok(bars.includes('#9963ed'))
   assert.equal(runInNewContext('compact(100)', context), '<0.01M')
+})
+
+test('panel timeout unlocks refresh and titles show source and sample', async () => {
+  const nodes: any = { '#range': { value: '7' } }
+  let timeout: any
+  const context: any = {
+    document: { querySelector: (k: string) => (nodes[k] ??= {}) },
+    setTimeout: (fn: any) => (timeout = fn),
+    clearTimeout() {},
+    window: {
+      orca: {
+        on() {},
+        plugin: {
+          on() {},
+          request: (name: string) =>
+            name === 'usage.get'
+              ? Promise.resolve({
+                  at: 1,
+                  pools: [],
+                  rows: [],
+                  daily: {},
+                  tracking: [],
+                })
+              : new Promise(() => {}),
+        },
+      },
+    },
+  }
+  await runInNewContext(
+    readFileSync('src/panel.html', 'utf8')
+      .split('<script>')[1]
+      .split('</script>')[0],
+    context,
+  )
+  const button = nodes['#refresh']
+  void button.onclick()
+  assert.equal(button.textContent, '刷新中…')
+  assert.equal(button.disabled, true)
+  timeout()
+  assert.equal(button.disabled, false)
+  assert.equal(button.textContent, '刷新')
+  assert.equal(nodes['#time'].textContent, '刷新超时')
+  const html = runInNewContext(
+    "gauge({label:'Gemini 周',sample:1,live:true,remaining:50},0,[])",
+    context,
+  )
+  assert.ok(/agy 实时 · 采样 \d\d\/\d\d \d\d:\d\d:\d\d/.test(html))
 })
